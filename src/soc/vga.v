@@ -2260,9 +2260,12 @@ always @(posedge clk_vga) if (render_ce) begin
 	fb_bypass_q <= fb_native16 && ~nd_gate;
 end
 
-wire [7:0] vga_r_nxt = (seq_screen_disable || bl_gate) ? 8'd0 : fb_bypass_q ? fb_rgb_q[23:16] : { dac_color[17:12], dac_color[17:16] };
-wire [7:0] vga_g_nxt = (seq_screen_disable || bl_gate) ? 8'd0 : fb_bypass_q ? fb_rgb_q[15:8]  : { dac_color[11:6],  dac_color[11:10] };
-wire [7:0] vga_b_nxt = (seq_screen_disable || bl_gate) ? 8'd0 : fb_bypass_q ? fb_rgb_q[7:0]   : { dac_color[5:0],   dac_color[5:4]   };
+// The DAC is dark while the sequencer is held in reset (Sequencer 00h bit 0 or 1 clear), as it is while
+// the screen is switched off: a real sequencer stops there, so nothing is serialised (ao486 #248).
+wire       dac_gate  = ~seq_async_reset_n || ~seq_sync_reset_n || seq_screen_disable || bl_gate;
+wire [7:0] vga_r_nxt = dac_gate ? 8'd0 : fb_bypass_q ? fb_rgb_q[23:16] : { dac_color[17:12], dac_color[17:16] };
+wire [7:0] vga_g_nxt = dac_gate ? 8'd0 : fb_bypass_q ? fb_rgb_q[15:8]  : { dac_color[11:6],  dac_color[11:10] };
+wire [7:0] vga_b_nxt = dac_gate ? 8'd0 : fb_bypass_q ? fb_rgb_q[7:0]   : { dac_color[5:0],   dac_color[5:4]   };
 reg [7:0] vga_r_pre, vga_g_pre, vga_b_pre;
 always @(posedge clk_vga) if (render_ce) begin
 	vga_r_pre <= vga_r_nxt;
