@@ -21,6 +21,9 @@
 //   - the first lit sample is de_h clocks after the sync's trailing edge, the lit run is
 //     width x pixel repetition long, and nothing is lit outside the stream's data enable;
 //   - the picture has the reported number of lines and starts de_v lines after the vsync;
+//   - no picture line is outside the stream's data enable, also with a single blank line between the
+//     picture and the vertical sync (VESA's 800x600, the timing the VGA BIOS sets), and the enable
+//     is never on inside the vertical sync;
 //   - the stream's data enable opens 4 pixel enables after the sync (a device that counts from
 //     there finds the picture de_h minus that later);
 //   - in mode 13h the first and the last column of the picture are the columns the program drew
@@ -125,6 +128,7 @@ module tb_dv_sink;
     integer rx_red = 0, rx_green = 0, rx_red_at = -1, rx_green_at = -1;
     logic   f_arm = 0, f_open = 0, f_done = 0;
     integer f_lines, f_line0, f_first, f_last, f_n, f_d, f_ragged, f_outside, f_red, f_green, f_red_at, f_green_at, f_edge_bad;
+    integer rx_de_line = 0, f_cut = 0, f_de_vs = 0, f_gap = -1;   // the vertical gate: picture lines outside DE, DE inside the vsync, lines between the last DE and the vsync
     wire    rx_lit   = (dv_data != 24'd0);
     wire    rx_isred = (dv_data[23:16] != 0) && (dv_data[15:0] == 16'd0);
     wire    rx_isgrn = (dv_data[15:8]  != 0) && (dv_data[23:16] == 8'd0) && (dv_data[7:0] == 8'd0);
@@ -141,6 +145,7 @@ module tb_dv_sink;
                 end
                 f_lines   = f_lines + 1;
                 f_outside = f_outside + rx_dark_de;
+                if (rx_dark_de != 0) f_cut = f_cut + 1;
             end
             rx_x = 0; rx_d = -1; rx_first = -1; rx_last = -1; rx_n = 0; rx_dark_de = 0;
             rx_red = 0; rx_green = 0; rx_red_at = -1; rx_green_at = -1;
@@ -148,6 +153,9 @@ module tb_dv_sink;
         end
         else rx_x = rx_x + 1;
         if (!rx_de_q && dv_de && rx_d < 0) rx_d = rx_x;
+        if (dv_de) rx_de_line = rx_line;
+        if (f_open && dv_de && dv_vs) f_de_vs = f_de_vs + 1;
+        if (f_open && !rx_vs_q && dv_vs) f_gap = rx_line - rx_de_line;   // vsync leading edge
         if (rx_lit) begin
             if (rx_first < 0) rx_first = rx_x;
             rx_last = rx_x; rx_n = rx_n + 1;
@@ -159,6 +167,7 @@ module tb_dv_sink;
             rx_line = 0;
             if (f_arm) begin
                 f_open = 1; f_arm = 0; f_lines = 0; f_ragged = 0; f_outside = 0; f_edge_bad = 0;
+                f_cut = 0; f_de_vs = 0; f_gap = -1;
                 f_first = -1; f_last = -1; f_n = 0; f_d = -1; f_line0 = -1;
             end
             else if (f_open) begin f_open = 0; f_done = 1; end
@@ -167,9 +176,16 @@ module tb_dv_sink;
     end
 
     // ------------------------------------------------------------ a mode, as the VGA BIOS on the core sets it
+    // The vertical registers of the VGA BIOS's 800x600 (its mode table in boot1.rom: 628 lines, 600 shown,
+    // one blank line, four lines of sync, 23 to the picture: VESA's 60 Hz figures) on another mode's line.
+    logic vert_800x600 = 0;
     task automatic set_mode(input integer mode, input [7:0] overscan);
         integer i;
         load_tables(mode);
+        if (vert_800x600) begin
+            crtc['h06] = 8'h72; crtc['h07] = 8'hF0; crtc['h09] = 8'h60; crtc['h10] = 8'h59; crtc['h11] = 8'h8D;
+            crtc['h12] = 8'h57; crtc['h15] = 8'h57; crtc['h16] = 8'h73; crtc['h18] = 8'hFF;
+        end
         // After loading its table the BIOS adds a character to the sync delay in CRTC 5 for the DAC the
         // core answers as, and makes it two in mode 13h (the routine at 7A0Ah in the ROM). 112h's values
         // were read back from the core and have it already.
@@ -227,8 +243,8 @@ module tb_dv_sink;
         pr = calc.vid_pixrep; de_h = calc.vid_de_h; de_v = calc.vid_de_v; w = calc.vid_hcnt; h = calc.vid_vcnt;
         want_first = de_h - (csync ? 1 : 0);
         if (!csync)
-            $display("  %0s: told pr %0d, de_h %0d, de_v %0d, %0d x %0d | stream: picture %0d clocks after the sync (%0d after DE, which opens %0d after the sync), %0d clocks wide, %0d lines from line %0d",
-                     name, pr, de_h, de_v, w, h, f_first, f_first - f_d, f_d, f_n, f_lines, f_line0);
+            $display("  %0s: told pr %0d, de_h %0d, de_v %0d, %0d x %0d | stream: picture %0d clocks after the sync (%0d after DE, which opens %0d after the sync), %0d clocks wide, %0d lines from line %0d, DE closes %0d lines before the vsync",
+                     name, pr, de_h, de_v, w, h, f_first, f_first - f_d, f_d, f_n, f_lines, f_line0, f_gap);
         else
             $display("  %0s, composite sync: picture %0d clocks after the sync (told %0d), %0d after DE", name, f_first, de_h, f_first - f_d);
         if (f_late)                       begin $display("    FAIL: no frame came through within 80 ms"); errors = errors + 1; end
@@ -240,6 +256,8 @@ module tb_dv_sink;
             if (f_last - f_first + 1 != f_n) begin $display("    FAIL: the lit run has holes (%0d..%0d, %0d lit)", f_first, f_last, f_n); errors = errors + 1; end
             if (f_outside != 0)           begin $display("    FAIL: %0d lit samples outside the stream's data enable", f_outside); errors = errors + 1; end
             if (f_lines != h)             begin $display("    FAIL: %0d picture lines, told %0d", f_lines, h); errors = errors + 1; end
+            if (f_cut != 0)               begin $display("    FAIL: %0d picture lines are outside the stream's data enable", f_cut); errors = errors + 1; end
+            if (f_de_vs != 0)             begin $display("    FAIL: the stream's data enable is on for %0d clocks inside the vertical sync", f_de_vs); errors = errors + 1; end
             if (!csync && f_line0 != de_v) begin $display("    FAIL: the picture starts on line %0d after the vsync, de_v says %0d", f_line0, de_v); errors = errors + 1; end
             if (f_d < 4 * pr - (csync ? 1 : 0) || f_d >= 5 * pr) begin $display("    FAIL: the stream's DE opens %0d clocks after the sync, expected %0d to %0d", f_d, 4 * pr, 5 * pr - 1); errors = errors + 1; end
             if (edges) begin
@@ -284,6 +302,9 @@ module tb_dv_sink;
         run_case("04h (CGA 320x200)",          'h04, 0, 8'h00, 0);
         run_case("01h (text, 40 columns)",     'h01, 0, 8'h00, 0);
         run_case("13h, border shown",          'h13, 1, 8'h3F, 0);
+        vert_800x600 = 1;
+        run_case("12h with 800x600's vertical timing", 'h12, 0, 8'h00, 0);
+        vert_800x600 = 0;
         if (errors != 0) $fatal(1, "FAILED: %0d checks", errors);
         $display("PASS"); $finish;
     end

@@ -1250,7 +1250,13 @@ always @(posedge clk_vid) begin
 			if(old_vs & ~dv_vs_osd) vcnt <= 0;
 			
 			if(vcnt == 1) vde <= 1;
-			if(vcnt == vsz - 3) vde <= 0;
+			// z486nv: the framework closes the stream's DE three lines before the vertical sync
+			// (vsz - 3). VESA's 800x600 has one blank line there, so its last picture line was
+			// outside DE and never reached a direct-video device. One line before the sync is
+			// enough for this core: its vertical sync changes at the horizontal sync, where DE
+			// is low anyway. tests/tb_dv_sink checks both: no picture line outside DE, no DE
+			// inside the vertical sync.
+			if(vcnt == vsz - 1) vde <= 0;
 		end
 
 		dv_de1 <= !{hss,dv_hs_osd} && vde;
