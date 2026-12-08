@@ -19,3 +19,10 @@ set_false_path -through [get_nets {*seg_unit|Add0*}] \
 # The dot-clock PLL (rtl/pll_video.v) is asynchronous to everything else: its only
 # crossing is the Gray-coded counter in dotclk_ce.v, synchronized in clk_sys.
 set_clock_groups -asynchronous -group [get_clocks {*pll_video*}]
+
+# Hardware debugger indirect state mux (DBG_SEL -> DBG_DATA) is only sampled by
+# ARM MMIO reads separated by a dummy readback (~20+ clk_sys cycles), typically
+# while clk_cpu is frozen. Give it a 2-cycle multicycle window so the 32:1 tap
+# mux never competes with 85 MHz single-cycle CPU datapaths.
+set_multicycle_path -to [get_registers {*u_hw_debug*dbg_data_q*}] -setup 2
+set_multicycle_path -to [get_registers {*u_hw_debug*dbg_data_q*}] -hold 1
