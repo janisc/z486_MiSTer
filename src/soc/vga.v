@@ -2325,9 +2325,34 @@ end
 // 46 and 48, "16 dots of 25 MHz", which put this one mode 8 pixels right of a real
 // card's place. With both at 45 the last column was blanked and the picture sat one
 // pixel to the right in the scaler, release 7 to 13.)
+// The DAC's share comes on top. The VGA BIOS the core runs (Tseng's 8.00N) asks the DAC
+// what it is, and for the kind this block answers as it sets the hsync one character
+// later than its mode table says in every mode, and two characters later in mode 13h
+// (the routine at 7A0Ah in the ROM adds to CRTC 5's sync delay field after the table is
+// loaded; the VBE modes get one character too). It does that for these DACs only, so on
+// a card with one of them the pixels must leave that much later, and the sync is moved
+// to follow them. That is read from the BIOS code, not measured on a card; what speaks
+// for it is that the BIOS's own 640x480 and 800x600 sets give exactly VESA's figures
+// with that character added (48 and 88 dots from the end of the sync to the picture)
+// and fall a character short of them without it. This block
+// has no such latency: with that BIOS the sync alone moved, and every picture sat a
+// character early against it, 136 instead of 144 dots after the sync's leading edge in
+// the 80-column graphics modes, 153 instead of 162 in text, 128 in mode 13h and in the
+// 40-column modes, whose back porch was then 16 and 18 dots. (On a CRT mode 13h sat
+// eight dots left of the text picture; a RetroTINK on its default settings cut three
+// pixels off the left edge of mode 13h and the EGA 320x200 mode, seven dots in 640x480:
+// issue #3.) So the delay line gets
+// the same dots again: a character, 8 or 9 dots, twice that with the sequencer's dot
+// clock halved, and twice that in the 256-colour mode that holds a pixel for two dots
+// (13h). With the BIOS's register values the picture is back on 144 and 162 in every
+// mode; with IBM's own values, which no BIOS call leaves in the registers here, it is a
+// character later, as on that card. (native 24bpp: a character is 8 of the tripled
+// dots; the delay gets 9, the next figure that keeps a pixel's three dots on the pixel
+// clock enable, 31 + 2 being a multiple of 3 again.)
+wire [7:0] dac_dots  = fb_native24 ? 8'd9 : (seq_8dot_char ? 8'd8 : 8'd9) << ({1'b0, seq_dotclock_divided} + attrib_pelclock_div2);   // 8, 16 (graphics), 9, 18 (text)
 // One less than the dot count above: the delay line's read is registered once more below (the RAM's
 // output register, then the output registers), so the picture keeps the position it had.
-wire [7:0] vid_dots  = fb_native24 ? 8'd22 : ((seq_8dot_char ? 8'd24 : 8'd36) << seq_dotclock_divided) - 8'd1;   // 23, 47 (graphics), 35, 71 (text)
+wire [7:0] vid_dots  = (fb_native24 ? 8'd22 : ((seq_8dot_char ? 8'd24 : 8'd36) << seq_dotclock_divided) - 8'd1) + dac_dots;   // without the DAC's share: 23, 47 (graphics), 35, 71 (text)
 wire [7:0] vid_delay = vid_dots - 8'd1;
 reg [24:0] vid_dly [0:255];
 reg  [7:0] vid_wr;

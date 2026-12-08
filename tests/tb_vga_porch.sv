@@ -1,25 +1,29 @@
 `timescale 1ns/1ps
 // Where the native raster puts the picture against the hsync, per BIOS mode (issue #2).
 //
-// Programs the VGA block through its I/O ports with IBM's register sets and measures, on two
-// lines in the middle of the picture, in dots from the hsync leading edge: the sync width, where
-// the picture window (vga_blank_n) opens and closes, and the line length. Checked against what a
-// real card does with the same registers (a pipeline of two character clocks in graphics modes,
-// three in text): the picture 144 dots after the sync's leading edge in every graphics mode and
-// 162 in text, in the 80- and the 40-column sets alike, which makes the back porch 48 / 54 dots,
-// and 32 / 36 in the 40-column modes with their longer sync. The VGA BIOS's 24 bpp mode (112h, one byte
-// per dot, three dots a pixel) is checked in its own dots: the picture 417 tripled dots after the sync's
-// leading edge, 139 pixels. Also checked: the overscan colour
-// and pel panning do not move the window, and with the border shown it is 8 dots a side (16 in
-// the 40-column modes), all of it outside the sync.
+// Programs the VGA block through its I/O ports with the register sets the VGA BIOS on the core
+// leaves behind and measures, on two lines in the middle of the picture, in dots from the hsync
+// leading edge: the sync width, where the picture window (vga_blank_n) opens and closes, and the
+// line length. The sets are IBM's (the BIOS's tables are the same) with what that BIOS does after
+// loading one: for the DAC the core answers as, it adds a character to the sync delay in CRTC 5,
+// and makes it two in mode 13h (its routine at 7A0Ah). A card with that DAC delays the pixels by
+// as much, and so does the block. Checked: the picture 144 dots after the sync's leading edge in
+// every graphics mode and 162 in text, in the 80- and the 40-column sets alike, which makes the
+// back porch 48 / 54 dots, and 32 / 36 in the 40-column modes with their longer sync. The VGA
+// BIOS's 24 bpp mode (112h, one byte per dot, three dots a pixel, values as read back from the
+// core) is checked in its own dots: the picture 426 tripled dots after the sync's leading edge,
+// 142 pixels. Also checked: the overscan colour and pel panning do not move the window, with the
+// border shown it is 8 dots a side (16 in the 40-column modes), all of it outside the sync, and
+// with IBM's own values in CRTC 5 (no BIOS) the picture is a character later, two in 13h.
 //
 // Run it from this folder with Verilator, like the other VGA benches here:
-//   $ verilator --binary --timing -Wno-fatal --Mdir obj_dir/vga_porch --top-module tb_vga_porch \
-//       tb_vga_porch.sv ../src/soc/vga.v ../src/soc/dotclk_ce.v ../src/common/dpram.v -o ../Vtb_vga_porch
+//   $ verilator --binary --timing -Wno-fatal --Mdir obj_dir/vga_porch --top-module tb_vga_porch //       tb_vga_porch.sv ../src/soc/vga.v ../src/soc/dotclk_ce.v ../src/common/dpram.v -o ../Vtb_vga_porch
 //   $ ./obj_dir/Vtb_vga_porch
 //
-// Up to release 16 this printed 137 (13h, 12h, 10h), 129 (0Dh, 04h: back porch 17 dots), 154 (text)
-// and 145 (40-column text), and 441 for 112h.
+// Up to release 16 this printed, for IBM's values, 137 (13h, 12h, 10h), 129 (0Dh, 04h: back porch
+// 17 dots), 154 (text) and 145 (40-column text), and 441 for 112h. Release 17 had 144 and 162 for
+// IBM's values and no delay for the DAC: with the BIOS's values that was 136 (12h, 10h), 128 (13h,
+// 0Dh, 04h), 153 (text) and 144 (40-column text), and 417 for 112h.
 module tb_vga_porch;
     logic clk_sys = 0; wire clk_vga = clk_sys;
     logic rst_n = 0;
@@ -59,7 +63,7 @@ module tb_vga_porch;
         @(posedge clk_sys); #1; @(posedge clk_sys); #1;
     endtask
 
-    // IBM's register sets: misc, sequencer 1..4, CRTC 0..18h, graphics 0..8, attribute 10h..14h
+    // IBM's register sets, which are the BIOS's tables too: misc, sequencer 1..4, CRTC 0..18h, graphics 0..8, attribute 10h..14h
     reg [7:0] crtc [0:24]; reg [7:0] seqr [1:4]; reg [7:0] gfx [0:8]; reg [7:0] atc [16:20]; reg [7:0] misc;
     reg [199:0] crtc_v;
     task automatic load_tables(input integer mode);
@@ -102,9 +106,17 @@ module tb_vga_porch;
         for (i = 0; i < 25; i = i + 1) crtc[i] = crtc_v[(24 - i) * 8 +: 8];
     endtask
 
+    // 1: leave CRTC 5 as IBM's table has it. 0: what the BIOS on the core does after loading its table, for
+    // the DAC the core answers as: one more character of sync delay, two in mode 13h. (112h's values were
+    // read back from the core and have it already.)
+    logic ibm_values = 0;
     task automatic set_mode(input integer mode, input [7:0] overscan, input [3:0] pan);
         integer i;
         load_tables(mode);
+        if (!ibm_values && mode != 'h112) begin
+            if (mode == 'h13)               crtc[5] = (crtc[5] & 8'h9F) | 8'h40;
+            else if (crtc[5][6:5] != 2'b11) crtc[5] = crtc[5] + 8'h20;
+        end
         outp(12'h3C2, misc);
         outp(12'h3C4, 8'h00); outp(12'h3C5, 8'h01);
         for (i = 1; i <= 4; i = i + 1) begin outp(12'h3C4, i[7:0]); outp(12'h3C5, seqr[i]); end
@@ -193,7 +205,12 @@ module tb_vga_porch;
         run_case("01h (text, 40 columns)",         'h01, 0, 8'h00, 4'd0,  900, 126, 162, 882);
         run_case("13h, border shown",              'h13, 1, 8'h3F, 4'd0,  800,  96, 136, 792);
         run_case("0Dh, border shown",              'h0D, 1, 8'h3F, 4'd0,  800, 112, 128, 800);
-        run_case("112h (24 bit, tripled dots)",    'h112, 0, 8'h00, 4'd0, 2384, 256, 417, 2337);
+        run_case("112h (24 bit, tripled dots)",    'h112, 0, 8'h00, 4'd0, 2384, 256, 426, 2346);
+        ibm_values = 1;
+        run_case("12h, IBM's CRTC 5 (no BIOS)",    'h12, 0, 8'h00, 4'd0,  800,  96, 152, 792);
+        run_case("13h, IBM's CRTC 5 (no BIOS)",    'h13, 0, 8'h00, 4'd0,  800,  96, 160, 800);
+        run_case("03h, IBM's CRTC 5 (no BIOS)",    'h03, 0, 8'h00, 4'd0,  900, 108, 171, 891);
+        ibm_values = 0;
         if (errors != 0) $fatal(1, "FAILED: %0d lines off", errors);
         $display("PASS"); $finish;
     end
