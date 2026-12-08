@@ -2165,11 +2165,24 @@ always @(posedge clk_vga) if (render_ce) begin
 	end
 end
 
+// One vertical sync pulse per frame (ao486 #247). A program that moves the vertical retrace start to a later
+// line while the retrace of this frame is already over would otherwise get a second pulse in the same frame.
+// Earthworm Jim 2 sets up 60 Hz and then times the distance between two retraces: a short first measurement
+// (below 14.25 ms) makes it leave PIT channel 0 for channel 2. Without the extra pulse that first frame reads
+// long instead, which the game accepts.
+reg frame_vsync_occurred;
+always @(posedge clk_vga) if (render_ce) begin
+	if (vgaprep_dot_timing) if (hss) begin
+		if      (vss)                          frame_vsync_occurred <= 1'b1;
+		else if (vert_last_cnt)                frame_vsync_occurred <= 1'b0;
+	end
+end
+
 // Vertical Sync
 reg vgaprep_vert_sync;
 always @(posedge clk_vga) if (render_ce) begin
 	if (vgaprep_dot_timing) if (hss) begin
-		if      (vss)                          vgaprep_vert_sync <= 1'b1;
+		if      (vss && ~frame_vsync_occurred) vgaprep_vert_sync <= 1'b1;
 		else if (vse && vgaprep_vert_sync)     vgaprep_vert_sync <= 1'b0;
 		//else if (vbe && vgaprep_vert_sync)     vgaprep_vert_sync <= 1'b0; // also end vertical sync at vertical blanking end?
 	end
