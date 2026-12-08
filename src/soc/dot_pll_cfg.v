@@ -1,20 +1,29 @@
 // dot_pll_cfg: the dot-clock PLL's reconfiguration (rtl/pll_video.v).
 //
-// The framework's altera_pll_reconfig IP (sys/pll_cfg, untouched: a copy trimmed to
-// one output counter did not reconfigure the PLL on the card either, build 9 of
-// 2026-10-13) does the DPRIO work, driven over its Avalon slave by the table machine below:
-// per request the six writes of the original table machine (waitrequest mode, N
-// bypassed, M = 18, K, C0 for counter 0 without bypass or odd division, start),
-// each when the core is not holding waitrequest, which it does until the DPRIO
-// sequence is through and the PLL has relocked. The test ports rb_c0a / rb_c0b (the
-// C0 register read back at DPRIO 00h and 11h) are kept at zero: see the note in the
-// table machine.
+// The DPRIO work is done by the framework's own cut-down reconfiguration core,
+// sys/pll_cfg/pll_cfg_hdmi.v ("original file was altera_pll_reconfig_core.v, not needed
+// functionality was cut out"), the one that retunes the HDMI PLL in every MiSTer build:
+// about 220 ALMs against about 1,240 for the full altera_pll_reconfig IP
+// (sys/pll_cfg/pll_cfg.v), which this block used from 2026-10-13 to 2026-12-08. It takes
+// the same Avalon writes; it has no read path, which this block does not use. The table
+// machine below sends, per request, six writes (waitrequest mode, N bypassed, M = 18, K,
+// the output counter without bypass or odd division, start), each when the core is not
+// holding waitrequest, which it does until the DPRIO sequence is through and the PLL has
+// relocked. The test ports rb_c0a / rb_c0b stay at zero.
 //
-// Three rewrites of the DPRIO sequence in own logic (builds 4 to 7 of 2026-10-13)
-// matched the core's bus cycle for cycle in simulation, landed in the PLL's
-// registers (the read-back showed every value) and still left the PLL at its
-// power-up output; the core changes it. Whatever the difference is, it is below
-// what the simulation models and the post-fit netlists show, so the core stays.
+// Which counter: the PLL's output sits on physical counter 5 (PLLOUTPUTCOUNTER_..._Y5 in
+// the fit report, for this PLL and for the HDMI PLL alike), DPRIO register 05h. The full
+// IP gets there through its counter-select cells (lcell_cnt_sel_*), which the fitter
+// rewrites so that the user's "counter 0" becomes 5; the cut-down core writes counter 5
+// always. That is why three own drivers and a one-counter cut of the IP failed on
+// 2026-10-13: they wrote DPRIO 00h, counter 0. The value landed and read back, and the
+// output never changed. CHECK AFTER A FRAMEWORK UPDATE OR A CHANGE TO pll_video: the
+// fit report must still show the output counter at Y5, and harness pllrate_check.py
+// must show every clock family at its rate on the card.
+//
+// Measured on the card on 2026-12-08 (seed 1 of the first build with this core): 13h
+// 70.6 Hz, 12h 59.7, 800x600 53.1, 1024x768 61.7, 24 bpp 59.7; a PLL left at its
+// power-up output would give 79, 67, 43, 26 and 23.
 module dot_pll_cfg
 (
 	input             clk,              // the PLL's management clock (50 MHz); it is also the DPRIO clock
@@ -32,19 +41,16 @@ module dot_pll_cfg
 );
 
 wire        mgmt_waitrequest;
-wire [31:0] mgmt_readdata;
 reg         mgmt_write = 1'b0;
-reg         mgmt_read  = 1'b0;
+reg         mgmt_read  = 1'b0;        // unused: the cut-down core has no read path
 reg   [5:0] mgmt_address = 6'd0;
 reg  [31:0] mgmt_writedata = 32'd0;
 
-pll_cfg core                           // the framework's reconfiguration IP, untouched (sys/pll_cfg)
+pll_cfg_hdmi core                      // the framework's cut-down reconfiguration core, untouched (sys/pll_cfg)
 (
 	.mgmt_clk          (clk),
 	.mgmt_reset        (1'b0),
 	.mgmt_waitrequest  (mgmt_waitrequest),
-	.mgmt_read         (mgmt_read),
-	.mgmt_readdata     (mgmt_readdata),
 	.mgmt_write        (mgmt_write),
 	.mgmt_address      (mgmt_address),
 	.mgmt_writedata    (mgmt_writedata),

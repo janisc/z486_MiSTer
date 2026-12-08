@@ -4,7 +4,8 @@
 // same values. After each family the two models must hold identical registers, and the K-ready bit
 // must have been cleared before and set after the K writes. Also checks the power-up init writes.
 // Run (WSL): iverilog -g2012 -o /tmp/tb_dot_pll_cfg tests/tb_dot_pll_cfg.sv src/soc/dot_pll_cfg.v \
-//   sys/pll_cfg/pll_cfg.v sys/pll_cfg/altera_pll_reconfig_top.v sys/pll_cfg/altera_pll_reconfig_core.v && vvp /tmp/tb_dot_pll_cfg
+//   sys/pll_cfg/pll_cfg.v sys/pll_cfg/pll_cfg_hdmi.v sys/pll_cfg/altera_pll_reconfig_top.v sys/pll_cfg/altera_pll_reconfig_core.v \n//   && vvp /tmp/tb_dot_pll_cfg
+// (dot_pll_cfg holds the framework's cut-down core pll_cfg_hdmi; the full IP is the reference here.)
 `timescale 1ns/1ps
 
 // simulation stands-ins for the two Altera primitives the IP uses
@@ -129,7 +130,12 @@ task family(input [7:0] div, input [31:0] frac, input string label);
 				ip_wr(6'd3, 32'h0001_0000);               // N bypass
 				ip_wr(6'd4, 32'h0000_0909);               // M = 18
 				ip_wr(6'd7, frac);                        // K
-				ip_wr(6'd5, {16'd0, 1'b0, div[7:1], 1'b0, div[7:1]});   // C0: {counter 0, hi = div/2, lo = div/2}
+				// The full IP is told counter 5 here. On the chip the fitter rewrites the IP's counter-select cells
+				// (lcell_cnt_sel_*) so that the user's counter 0 becomes the physical counter the output sits on:
+				// PLLOUTPUTCOUNTER_..._Y5 for this PLL and for the HDMI PLL alike, DPRIO register 05h. In this
+				// simulation the cells are not rewritten, so the index is given. The framework's cut-down core
+				// (pll_cfg_hdmi, inside dot_pll_cfg) writes counter 5 always.
+				ip_wr(6'd5, {9'd0, 5'd5, 2'b00, 1'b0, div[7:1], 1'b0, div[7:1]});   // C: {counter 5, hi = div/2, lo = div/2}
 				ip_wr(6'd2, 32'd0);                       // start
 			end
 			begin
