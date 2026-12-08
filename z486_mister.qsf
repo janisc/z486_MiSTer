@@ -64,6 +64,10 @@ set_global_assignment -name VERILOG_MACRO "Z486_DISABLE_HW_DEBUG=1"
 set_global_assignment -name VERILOG_MACRO "MISTER_FB=1"
 set_global_assignment -name VERILOG_MACRO "MISTER_FB_PALETTE=1"
 set_global_assignment -name VERILOG_MACRO "MISTER_NEAREST_ONLY=1"
+# The framework's composite / S-Video encoder (vga_mode=svideo or cvbs in MiSTer.ini) is left out to make room:
+# with upstream 20261207 the design is at the device's limit even without the hardware debugger. A 31 kHz
+# raster cannot use that encoder, and MiSTer has no colour-carrier settings for this core's 15 kHz TV raster.
+set_global_assignment -name VERILOG_MACRO "MISTER_DISABLE_YC=1"
 
 source sys/sys.tcl
 set_global_assignment -name FAMILY "Cyclone V"
