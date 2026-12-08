@@ -56,6 +56,10 @@ set_global_assignment -name SEED 4
 # END build_profile.py settings
 set_global_assignment -name VERILOG_MACRO "Z486_QUARTUS_M10K_UCODE=1"
 set_global_assignment -name VERILOG_MACRO "Z486_ALTERA_ALU=1"
+# Upstream's hardware debugger (z486 20261207) is left out of the fork's build: with it the design needs 4,228
+# logic blocks and the device has 4,191 (2026-12-08, 41,903 of 41,910 ALMs). This is upstream's own switch
+# (doc/hw_debug.md): it ties off the bridge, the clock gate, two M10Ks and the CPU's debug tap.
+set_global_assignment -name VERILOG_MACRO "Z486_DISABLE_HW_DEBUG=1"
 # SVGA framebuffer (mode 0x101 etc.): HPS framebuffer scaler reads the DDR3 FB
 set_global_assignment -name VERILOG_MACRO "MISTER_FB=1"
 set_global_assignment -name VERILOG_MACRO "MISTER_FB_PALETTE=1"
