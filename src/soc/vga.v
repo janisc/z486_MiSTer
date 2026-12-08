@@ -1730,7 +1730,15 @@ dpram_difclk #(4,6) internal_palette_ram
 	.q_a            (host_palette_q),
 
 	.clk_b          (clk_vga),
-	.enable_b       (render_ce && attrib_pas && ~seq_screen_disable && ~vgareg_blank),
+	// The look-up is not gated with the blanking (it was: ~vgareg_blank). That gate is the blanking one
+	// dot late, and this look-up is a dot ahead of the DAC's: when the horizontal blanking ends in the
+	// character right before the picture, with no border character between them, the look-ups of the
+	// first picture dots were skipped and they showed the previous value, the border colour. The VGA
+	// BIOS's 800x600 sets (blanking end = the last character of the line) are like that: the first
+	// column of the picture was black on the analog port and over direct video, two columns in the
+	// 16-colour mode. IBM's tables leave a border character or two, so it never showed there. The
+	// output is forced to black during blanking further down (dac_gate), so nothing else changes.
+	.enable_b       (render_ce && attrib_pas && ~seq_screen_disable),
 	.address_b      (pel_after_panning[3:0]),
 	.q_b            (pel_palette)
 );
@@ -1783,7 +1791,7 @@ dpram_difclk #(8,18) dac_ram
 	.q_a            (dac_read_q),
 
 	.clk_b          (clk_vga),
-	.enable_b       (render_ce && ~seq_screen_disable && ~vgareg_blank),
+	.enable_b       (render_ce && ~seq_screen_disable),   // not gated with the blanking: see internal_palette_ram
 	.address_b      (pel_dac_index & dac_mask),
 	.q_b            (dac_color)
 );

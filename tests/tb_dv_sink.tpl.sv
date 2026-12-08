@@ -21,6 +21,9 @@
 //   - the first lit sample is de_h clocks after the sync's trailing edge, the lit run is
 //     width x pixel repetition long, and nothing is lit outside the stream's data enable;
 //   - the picture has the reported number of lines and starts de_v lines after the vsync;
+//   - the first dot of the picture is lit also when the horizontal blanking ends in the character
+//     right before it, as in the BIOS's 800x600 (the lit run then still starts at de_h and is as
+//     wide as the picture);
 //   - no picture line is outside the stream's data enable, also with a single blank line between the
 //     picture and the vertical sync (VESA's 800x600, the timing the VGA BIOS sets), and the enable
 //     is never on inside the vertical sync;
@@ -179,12 +182,20 @@ module tb_dv_sink;
     // The vertical registers of the VGA BIOS's 800x600 (its mode table in boot1.rom: 628 lines, 600 shown,
     // one blank line, four lines of sync, 23 to the picture: VESA's 60 Hz figures) on another mode's line.
     logic vert_800x600 = 0;
+    // The horizontal blanking of the BIOS's 800x600: it ends in the last character of the line, so the first
+    // picture dot follows the blanking with no border character between them (IBM's tables leave one or two).
+    logic hblank_800x600 = 0;
     task automatic set_mode(input integer mode, input [7:0] overscan);
         integer i;
         load_tables(mode);
         if (vert_800x600) begin
             crtc['h06] = 8'h72; crtc['h07] = 8'hF0; crtc['h09] = 8'h60; crtc['h10] = 8'h59; crtc['h11] = 8'h8D;
             crtc['h12] = 8'h57; crtc['h15] = 8'h57; crtc['h16] = 8'h73; crtc['h18] = 8'hFF;
+        end
+        if (hblank_800x600) begin                                    // mode 12h: 100 characters a line, the last is 99
+            crtc['h02] = crtc['h01];                                 // blanking starts with the last picture character, as in 103h (63h, 63h)
+            crtc['h03] = (crtc['h03] & 8'hE0) | 8'h03;               // and ends at character 99 (blanking end 100011b = 35: bit 5 is in register 05h)
+            crtc['h05] = crtc['h05] | 8'h80;
         end
         // After loading its table the BIOS adds a character to the sync delay in CRTC 5 for the DAC the
         // core answers as, and makes it two in mode 13h (the routine at 7A0Ah in the ROM). 112h's values
@@ -305,6 +316,9 @@ module tb_dv_sink;
         vert_800x600 = 1;
         run_case("12h with 800x600's vertical timing", 'h12, 0, 8'h00, 0);
         vert_800x600 = 0;
+        hblank_800x600 = 1;
+        run_case("12h with 800x600's h blanking",      'h12, 0, 8'h00, 0);
+        hblank_800x600 = 0;
         if (errors != 0) $fatal(1, "FAILED: %0d checks", errors);
         $display("PASS"); $finish;
     end
