@@ -1010,14 +1010,16 @@ wire [7:0] host_io_read_attrib =
 
 //------------------------------------------------------------------------------ dac
 
-// HiColor RAMDAC, modelled on the Sierra SC15025 the Tseng BIOS probes for.
+// HiColor RAMDAC, modelled on the part the Tseng BIOS probes for: by its protocol (index and data through
+// 3C6h, pixel mode in indexed register 3) one of SGS-Thomson's STG1700 family. This comment named a Sierra
+// SC15025 until release 17; that part reaches its extended registers through 3C7h and 3C8h.
 // Four reads of the pel mask (3C6h) in a row unlock the hidden command register:
 // the following 3C6h accesses hit it instead of the mask, until any access to
 // 3C7h-3C9h resets the count. A command written with bit 4 set opens the
 // extended-register protocol on 3C6h: the next writes are the index, a zero,
 // then the data (further bytes are plain command writes again). The BIOS's DAC
 // probe (7A6Bh) reads extended register 1 this way and takes a non-zero value as
-// "SC15025 present"; its mode set then writes extended register 3 = 02h for the
+// "this DAC is present"; its mode set then writes extended register 3 = 02h for the
 // 15bpp modes, 03h for 16bpp and 05h for 24bpp, and finally the command 08h.
 // A command with bit 7 set is the AT&T 20C490 way instead (bits 7:5 = 100 15bpp,
 // 110 16bpp, 111 24bpp). Both roads end in vga_dac_565 (1 = 5:6:5), which selects
@@ -1031,7 +1033,7 @@ reg [7:0] hidac_idx, hidac_ext3;
 wire      hidac_unlocked = (hidac_cnt == 3'd4);
 wire      hidac_data_rd  = hidac_unlocked && hidac_armed && (hidac_phase == 2'd2);
 wire      dac_io = (io_c_read_valid || io_c_write) && (io_address == 4'h7 || io_address == 4'h8 || io_address == 4'h9);
-wire [7:0] hidac_ext_rd = (hidac_idx == 8'h01) ? 8'h01 :        // extended register 1: "an SC15025 is here"
+wire [7:0] hidac_ext_rd = (hidac_idx == 8'h01) ? 8'h01 :        // extended register 1: "the DAC is here"
                           (hidac_idx == 8'h03) ? hidac_ext3 : 8'h00;
 always @(posedge clk_sys) begin
 	if(~rst_n) begin
