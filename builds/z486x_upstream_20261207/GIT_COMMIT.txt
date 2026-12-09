@@ -1,0 +1,2 @@
+fb048c2646eb5ccd5e952118901bbdec651ab70b
+exp/upstream-20261207 (production profile, fitter seed 11 of the fourteen-seed sweep of 2026-12-08/09, three processors): release 17 + upstream z486 20261207 (main 4d1d27b), the audio mix fix, five small VGA corrections, every mode on the VESA / IBM position (issue #3), the dot clock constrained, both 800x600 fixes and the dot clock on the framework's cut-down reconfiguration core = release 18 (z486nv_20261209)

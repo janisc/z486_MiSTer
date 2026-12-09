@@ -45,32 +45,84 @@ display:
 The analog port and HDMI work at the same time. The FAQ has the reasons and the details
 for each display, and how update_all can install the core and keep it current.
 
-## What is new in release 17
+## What is new in release 18
 
-Where the picture sits against the sync pulse on the analog output. A CRT sets its
-black level in the short gap after the horizontal sync, and in the 320-pixel EGA and
-CGA modes and in 40-column text the core left only 0.68 us there, where a real card
-leaves 1.27 us. A monitor that samples for longer than that takes the left edge of the
-picture for black, and whole colours drop out or dim with whatever the game draws
-there. That is the likely cause of issue #2 (Jill of the Jungle in EGA without its
-blue, Commander Keen losing red as its map scrolled). Other monitors never showed the
-fault, the test monitor here among them, so the word of a monitor that did is still to
-come; HDMI was not affected. Every mode was in fact a little early: 7 dots in the
-640-dot graphics modes, 8 in text, 15 and 17 in the 40-column modes, because the raster
-opens its picture window one character before the line wrap and the delay that stands
-in for a real card's pixel pipeline did not count that. Now the picture starts 144 dots
-after the sync's leading edge in every graphics mode and 162 in text, as IBM's register
-sets intend, and the 24-bit mode moved 8 pixels left to its real place beside the other
-640x480 modes. On a CRT every mode sits about 3 mm further right than before, the
-320-pixel EGA and CGA modes twice that, so the monitor's horizontal position may want
-one touch; EGA 320x200 games now line up with mode 13h games. The picture through the
-HDMI scaler is unchanged, and so is the TV output, which cuts the picture out of the
-raster and places it by its own timing. Nothing in the settings resets.
-`tests/tb_vga_porch.sv` checks the sync width, the gaps and the picture window for
-each BIOS mode.
+Built on z486 20261207, and mostly about what a monitor or a scaler receives.
 
-Also new: update_all and the MiSTer Downloader can install the core and keep it current,
-through a database of the fork's own; the FAQ says how to switch that on.
+**A faster CPU, from upstream.** z486 20261207 replaces the old 80386 microcode and its
+fast paths with one wide micro-op pipeline and adds branch prediction. Upstream's figures
+at 85 MHz against 20261025: 3DBench +21 %, Doom +10 %, Quake +13 %, Norton SysInfo +56 %,
+with 16-bit programs gaining most. Its own caution applies here too: "There may be some
+instabilities. We'll fix them over time." In the launch test here, 42 games against release
+17's run of the same list, 40 ended in the same kind of screen and two did better: Apache,
+which page-faulted at startup before, starts, and Beneath a Steel Sky plays its intro where
+it had stopped with an error.
+
+**Every mode on the VESA and IBM position (issue #3).** Release 17 put the picture where
+IBM's register values put it. The core's VGA BIOS is Tseng's, though, and after loading a
+mode it delays the horizontal sync by one character, two in mode 13h, for the video DAC it
+finds. On a card with that DAC the pixels leave a character later as well, so there the
+picture ends up on the standard place; the core's DAC had no such delay, and every picture
+sat a character early against the sync: 8 dots in text and the 640-dot modes, 16 in mode
+13h and in the 320-pixel EGA and CGA modes. A scaler that takes a fixed window after the
+sync cut the left edge, three pixels in 320x200 games on a RetroTINK. The core now delays
+the pixels as that DAC does. From the end of the sync to the picture it is 54 dots in
+text, 48 in the 640-dot modes and mode 13h and 88 in 800x600, the timing tables' own
+figures, and 32 or 36 in the 40-column modes with their longer sync.
+
+**800x600 is complete.** Two faults, both in this mode only, because the BIOS's 800x600
+timing leaves less room around the picture than any other. The first column of the picture
+was black on the analog port and over direct video (two columns in the 16-colour mode): the
+VGA block switched its colour look-up off during blanking one dot late, and this timing
+ends the blanking in the very character before the picture. Upstream z486 and ao486 have
+the same gate; HDMI never showed it in the 256-colour modes, where the scaler reads the
+picture memory itself. And over direct video the last line was missing: the MiSTer
+framework ends the picture it sends three lines before the vertical sync, and VESA's
+800x600 has one blank line there. The fork now ends it one line before the sync, the one
+place where it changes a file of the framework.
+
+**1024x768 over direct video.** Since release 14 an HDMI-to-VGA adapter gave a VGA monitor
+no picture in this mode and a scaler a noisy one, while the analog port was clean. The
+logic on the pixel clock had only been checked for 14 MHz by the timing analysis and was
+good for 61; 1024x768 runs it at 65 and the 24-bit mode at 75. The clock is now constrained
+for its fastest rate, and the logic is good for over 100 MHz.
+
+**Audio Boost does what its name says.** With it at 2x or 4x some games got quieter instead
+of louder and their loud passages cracked (The Secret of Monkey Island with MT-32 music lost
+13 dB at 2x): the Sound Blaster's last sample stays in the mix as a constant offset, which
+pushed everything past the booster's knee, and the booster wrapped around where it should
+limit. The mix now carries no offset and the booster saturates: the same scene gains 6 dB
+at 2x and 12 dB at 4x. Stock z486 and ao486 have the same fault.
+[docs/AUDIO_BOOST.md](docs/AUDIO_BOOST.md) has the cause, the fix and the measurements.
+
+**Five small corrections in the VGA block,** each found by reading the code against the
+standard or taken from ao486: the Character Map Select register shows the font block it
+names when both of its fields name the same block; write mode 3 applies the logical
+function (AND, OR, XOR) as the other write modes do; the CRTC index register reads back at
+3B4h as well as at 3D4h; the screen is dark while the sequencer is held in reset (ao486
+#248); and a program that moves the vertical retrace during a frame gets one sync pulse
+per frame, not two (ao486 #247). `tests/programs/vga3.asm` is a DOS program that shows the
+first three on any PC, a real one included.
+
+**Room on the chip.** The block that retunes the pixel clock's PLL was Intel's full
+reconfiguration core, 1,240 logic cells; it is now the cut-down copy of that core which the
+MiSTer framework itself uses for the HDMI clock, about 220, with the same clock rates
+measured on the hardware in every mode. The core fills 93 % of the FPGA instead of 98. Two
+parts of the stock build are left out all the same: upstream's new hardware debugger
+(`z486-dbg`; the stock core has it, and if you need it in the fork, open an issue) and the
+framework's composite and S-Video encoder (`vga_mode=svideo` or `cvbs`), which was never
+usable with this core as shipped.
+
+What you will notice: on a CRT, text and the 640-dot modes sit about 3 mm further right
+than with release 17, mode 13h and the EGA and CGA 320x200 games twice that, and those
+games now line up with the DOS prompt; the monitor's horizontal position may want one
+touch. A scaler on the analog port or behind an HDMI-to-VGA adapter needs its crop set once
+more, since every picture moved; the FAQ has what a RetroTINK needed here. The picture
+through the HDMI scaler does not move, and neither does the TV output. Nothing in the
+settings resets. The boot ROMs are upstream's as before, those of its 20261207 release.
+
+Issue #2 (colours dropping out in 320-pixel EGA and CGA games on some VGA monitors) is
+confirmed cured by its reporter with release 17.
 
 What the earlier releases changed is in [CHANGELOG.md](CHANGELOG.md).
 
@@ -197,6 +249,19 @@ the HDMI pins. For a VGA monitor on the DAC add `composite_sync=0`. If the same
 ini serves other cores, `forced_scandoubler=1` keeps them at 31 kHz too; this core
 ignores it, its raster is never below 31 kHz.
 
+**I use a scaler (RetroTINK, OSSC) on the analog port or behind an HDMI-to-VGA adapter. What should I know?**
+The signal is a VGA card's, with every mode on the VESA and IBM position since release 18,
+so the scaler's PC presets apply. Three things from a RetroTINK 6X tried here. Its presets
+are not one reference: the DOS 400-line preset sat about 9 dots before the standard
+position and the 640x480 preset a dot and a half before it, so each mode wanted one auto
+crop: one for 320x200 and 640x400 together, one for 640x480, one for 800x600, and a full
+one for 320x240 (Mode X has 527 lines a frame, for which there is no preset). The crops
+are kept per input signal, but only once the profile is saved. And the BIOS's 1024x768 has
+a line of 1328 dots where VESA's has 1344: it wanted Samples per Line 2656 and the right
+edge trimmed by hand, the auto crop came out about 16 dots too far left there. A scaler on
+the HDMI connector that reads MiSTer's direct-video metadata is told the picture's place
+and size by the framework, as on every core.
+
 **How do I tell the fork from the stock core, and can I keep both?**
 The builds are named `z486nv_<date>` (nv for native video) so they sit next to the
 stock `z486_<date>.rbf` in `_Computer`; load whichever you want. Both report the same
@@ -262,34 +327,42 @@ banked 24-bit buffer that way.
 The video limits of the fork are in the entry above. What the tests have turned up
 beyond them shows on the stock core as well:
 
-- Apache page-faults at startup on every z486, stock included, while ao486 runs it.
 - Aladdin stops with an XMS allocation error, the same on the stock core.
-- Beneath a Steel Sky wants `RAM Size` at 16 MB. With more memory it ended in a General
-  Protection Fault when it was last tried, on release 12, a matter noted in upstream's
-  release notes.
+- Beneath a Steel Sky wanted `RAM Size` at 16 MB up to release 17 and ended in a fault
+  otherwise. In release 18's launch test it played its intro, where release 17 had stopped
+  with "Heap is corrupted" on the same set-up. It has not been played further.
+- Apache page-faulted at startup on every z486 up to 20261025, stock included. With release
+  18 it starts. It has not been played further either.
 
 When a program misbehaves, `CPU Pipeline: Compatible` on the OSD's Hardware page is the
-first thing to try; the page also has switches for the L1 cache and the x87. On the
-fork's side: the core fills 98 % of the FPGA, about a thousand logic cells of that for
-reprogramming the pixel clock, so there is little room for more. The Gravis UltraSound
-has fixed resources and has not been tried together with an SVGA game (see its entry).
-And the fault of issue #2 never showed on the test monitor, so release 17's cure for it
-rests on measurement, not yet on a monitor that showed it.
+first thing to try; the page also has switches for the L1 cache and the x87. The CPU of
+z486 20261207 is new, and upstream expects some instabilities from it: if a program that
+ran on release 17 fails on 18, say so in an issue. On the fork's side: two parts of the
+stock build are left out since release 18, upstream's hardware debugger (`tools/z486-dbg`)
+and the framework's composite and S-Video encoder (`vga_mode=svideo` or `cvbs` in
+MiSTer.ini, which needs a 15 kHz raster and an entry for the core in `yc.txt`, and never
+had one for this core); RGB, component video and the TV output are as before. The Gravis
+UltraSound has fixed resources and has not been tried together with an SVGA game (see its
+entry).
 
 **Which z486 is this built on?**
-Release 17 is built on z486 20261025 (nand2mario main `c1b99f3`), as releases 15 and 16
-are; it was upstream's current version on the day of the release. From upstream come,
-among much else, the x87 with real transcendentals, the shared folder with DOS through
-MISTERFS, CPU speeds down to 3 MHz-equivalent for speed-sensitive software and the game
-fixes of every version up to that one; the upstream README at the end describes the
-core itself. The fork changes the video path and adds the sound card; the CPU is
+Release 18 is built on z486 20261207 (nand2mario main `4d1d27b`: the release and the one
+commit after it, a fix in the real-time clock), upstream's current release on the day of
+ours. A change to the OPL port timing that upstream merged on that same day is not in it.
+From upstream come, among much else, the CPU of 20261207 with its
+micro-op pipeline and branch prediction, the x87 with real transcendentals, the shared
+folder with DOS through MISTERFS, CPU speeds down to 3 MHz-equivalent for speed-sensitive
+software and the game fixes of every version up to that one; the upstream README at the
+end describes the core itself. Its hardware debugger is the one part of 20261207 the fork
+leaves out. The fork changes the video path and adds the sound card; the CPU is
 upstream's, unchanged. Which upstream version each release was built on, and what came
 with it, is in [CHANGELOG.md](CHANGELOG.md).
 
 **How is it tested?**
 Every release binary is tried on real hardware before it goes out: a VGA CRT on the
-analog port and an HDMI display, and for the changes that touch them a 15 kHz TV and an
-HDMI-to-VGA adapter on direct video. Around that there are four kinds of checks:
+analog port and an HDMI display, and for the changes that touch them a 15 kHz TV, an
+HDMI-to-VGA adapter on direct video and a scaler behind it. Around that there are five
+kinds of checks:
 
 - The fork's own DOS test programs: register and mode dumps, retrace counters, edge
   blocks and a pixel ruler that are measured column by column on a capture in every
@@ -304,8 +377,16 @@ HDMI-to-VGA adapter on direct video. Around that there are four kinds of checks:
   previous release's. A release gets a part of the collection, a few dozen titles, not
   all of it.
 - Simulation where the right answer is a number: `tests/tb_vga_porch.sv` holds the sync
-  width, the gaps and the picture window of each BIOS mode against a real card's, and a
-  camera then measures the picture's place on the CRT.
+  width, the gaps and the picture window of each mode, with the register values the VGA
+  BIOS really leaves behind, against the timing tables; `tests/tb_dv_sink` puts the VGA
+  block, the core's output stage and the framework's direct-video stage in a row and checks
+  what an HDMI device receives against what MiSTer tells it. A camera then measures the
+  picture's place on the CRT.
+- A read-back from the hardware, since release 18: a script sets fourteen modes and
+  compares what the MiSTer framework itself measures (the distance from each sync to the
+  picture, the size, the pixel repetition) with a table, and another times a fixed number
+  of frames in each clock family to see that the pixel clock really runs at its rate.
+  Neither needs a display.
 
 Run by hand on the CRT at one release or another: DOS text modes, Doom, Commander Keen
 1 and 2 (EGA), SimCity 2000 and Panzer General (640x480x256), Steel Panthers, Indiana
@@ -346,9 +427,9 @@ The analog VGA port always carries the core's own raster: the real 25.175 and
 28.322 MHz dot clocks (tripled for the 24bpp mode), 31.5 kHz lines at 70 Hz
 (mode 13h, text) or 60 Hz (640x480), the sync polarity a VGA card uses
 (400-line modes H-/V+, 350-line H+/V-, 480-line H-/V-), and the picture placed
-after hsync where a real card puts it: 144 dots after the sync's leading edge in
-every graphics mode and 162 in text, checked for each BIOS mode by
-`tests/tb_vga_porch.sv`. The SVGA framebuffer modes (8, 16 and
+after hsync where the VESA and IBM timing tables put it: 144 dots after the sync's
+leading edge in the 640-dot graphics modes and 162 in text, with the register values the
+core's VGA BIOS really sets, checked for each mode by `tests/tb_vga_porch.sv`. The SVGA framebuffer modes (8, 16 and
 24bpp) are fetched from the DDR3 framebuffer line by line and shown the same way,
 so the port never hands over to the scaler. The only OSD switch is `Analog
 output`, which chooses the raster the port carries; the HDMI output is always the
@@ -363,7 +444,8 @@ of both clocks); the renderer keeps the 85 MHz system clock with its pixel enabl
 slaved to the PLL's edges, and a small FIFO per raster re-times pixels and syncs
 into the pixel-clock domain, so the DAC switches on dot boundaries and the HDMI
 direct-video stream is a standard timing with repetition 1. The PLL is reprogrammed
-at each mode switch by the framework's reconfiguration block.
+at each mode switch by the framework's own cut-down reconfiguration core, the one it
+uses for the HDMI clock.
 [docs/DOT_CLOCK.md](docs/DOT_CLOCK.md) has the pieces, the measurements and the
 lessons; why it replaced the counter of the first thirteen releases, and what it
 costs, is in [CHANGELOG.md](CHANGELOG.md) under release 14.
@@ -411,6 +493,38 @@ the slower memory, and the held clock is repaid afterwards, so the pitch stays r
 One consequence of the held clock (an access from the CPU has to wait for the chip's
 memory cycle), the memory port, the cost and the tests are in
 [docs/GUS.md](docs/GUS.md), which also says how to put the same into the stock core.
+
+### What the fork changes in the MiSTer framework (`sys/`)
+
+The `sys/` folder is MiSTer's framework as upstream z486 carries it. The fork changes two of
+its files, in four places; everything else in it is upstream's. When the framework is updated,
+these are the places to carry over, with the reason for each and what to check afterwards.
+
+| Where | What | Why | Check after an update |
+|---|---|---|---|
+| `sys_top.v`: the `emu` instance and the `VGA_HS` / `VGA_VS` pins | Two ports from the core, `VGA_HS_POS` and `VGA_VS_POS`, that make the analog port's sync positive-going | A VGA card tells the monitor the number of lines by the sync polarities (400 lines H-/V+, 350 H+/V-, 480 H-/V-) and the monitor sizes the picture by them; the framework always sends negative sync | The picture's height on a VGA CRT in a 350-line and a 400-line mode |
+| `sys_top.v`: in front of `vga_osd` | A second raster for the analog port only: ports `VGA_ALT_EN`, `VGA_ALT_R/G/B`, `VGA_ALT_HS/VS/DE` and a multiplexer | The 15 kHz TV output: the analog port carries the TV raster while the scaler, and so HDMI, keeps the 31 kHz one; the OSD is mixed in behind the multiplexer and stays usable on the TV | `Analog output: TV 15kHz` on a TV, the HDMI picture unchanged beside it |
+| `sys_top.v`: the direct-video stage | The stream's data enable closes one line before the vertical sync, not three (`vcnt == vsz - 1`) | VESA's 800x600 has one blank line before the vertical sync; with three, its last picture line was outside the enable and never reached a direct-video device (release 18) | `tests/tb_dv_sink` (the case with 800x600's vertical timing), and 800x600's bottom line behind an HDMI-to-VGA adapter |
+| `ascal.vhd` | The template's fix of 2026-08-22 (`baaeff6`): the scaler's output state is reset at every vsync | A black HDMI picture after many video-mode changes; upstream z486's copy is older | Nothing to carry over once upstream's `ascal.vhd` has it |
+
+Four more places lean on the framework without changing it:
+
+- `src/soc/dot_pll_cfg.v` uses `sys/pll_cfg/pll_cfg_hdmi.v`, the framework's cut-down PLL
+  reconfiguration core, which always writes output counter 5. After an update, or after a
+  change to `rtl/pll_video.v`, the fit report must still show the PLL's output counter at
+  `PLLOUTPUTCOUNTER_..._Y5`, and the clock rates must be measured on the hardware again
+  ([docs/DOT_CLOCK.md](docs/DOT_CLOCK.md), "Lessons").
+- `z486_mister.sdc` constrains the dot clock for its fastest rate. It is read after
+  `sys/sys_top.sdc`, whose derived clock for that PLL is its power-up 14 MHz.
+- `z486_mister.qsf` sets the framework's own switch `MISTER_DISABLE_YC`, which leaves the
+  composite and S-Video encoder out.
+- `tests/dv_sink_prep.py` cuts the direct-video stage, `sync_fix` and `csync` out of
+  `sys_top.v` to build its bench, and stops with a message when a piece is not where it was:
+  a framework update that moves them shows up there first.
+
+One thing to expect: since May 2026 the MiSTer template keeps the `emu` ports in an include
+file (`sys/emu_ports.vh`). Upstream z486's copy of the framework is older; when it moves to
+that layout, the port additions of the first two rows go into that file.
 
 ## Thanks
 

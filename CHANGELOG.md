@@ -7,9 +7,106 @@ Releases are tagged `z486nv_<date>`. From 9b on the binaries are attached to the
 [Releases page](../../releases); all of them are in [`builds/`](builds/BUILDS.md),
 where the table at the top says which folder holds which release.
 
-The entries of releases 14 to 17 are the README's own, from the time each was the
+The entries of releases 14 to 18 are the README's own, from the time each was the
 current release. Those of releases 1 to 13 are short summaries of the rows in
 `builds/BUILDS.md`, with what the README said about them at the time.
+
+## Release 18, `z486nv_20261209` (2026-12-09)
+
+Built on z486 20261207. Mostly about what a monitor or a scaler receives.
+
+**A faster CPU, from upstream.** z486 20261207 replaces the old 80386 microcode and its
+fast paths with one wide micro-op pipeline and adds branch prediction. Upstream's figures
+at 85 MHz against 20261025: 3DBench +21 %, Doom +10 %, Quake +13 %, Norton SysInfo +56 %,
+with 16-bit programs gaining most. Its own caution applies here too: "There may be some
+instabilities. We'll fix them over time." In the launch test here, 42 games against release
+17's run of the same list, 40 ended in the same kind of screen and two did better: Apache,
+which page-faulted at startup before, starts, and Beneath a Steel Sky plays its intro where
+it had stopped with an error.
+
+**Every mode on the VESA and IBM position (issue #3).** Release 17 put the picture where
+IBM's register values put it. The core's VGA BIOS is Tseng's, though, and after loading a
+mode it delays the horizontal sync by one character, two in mode 13h, for the video DAC it
+finds. On a card with that DAC the pixels leave a character later as well, so there the
+picture ends up on the standard place; the core's DAC had no such delay, and every picture
+sat a character early against the sync: 8 dots in text and the 640-dot modes, 16 in mode
+13h and in the 320-pixel EGA and CGA modes. A scaler that takes a fixed window after the
+sync cut the left edge, three pixels in 320x200 games on a RetroTINK. The core now delays
+the pixels as that DAC does. From the end of the sync to the picture it is 54 dots in
+text, 48 in the 640-dot modes and mode 13h and 88 in 800x600, the timing tables' own
+figures, and 32 or 36 in the 40-column modes with their longer sync.
+
+**800x600 is complete.** Two faults, both in this mode only, because the BIOS's 800x600
+timing leaves less room around the picture than any other. The first column of the picture
+was black on the analog port and over direct video (two columns in the 16-colour mode): the
+VGA block switched its colour look-up off during blanking one dot late, and this timing
+ends the blanking in the very character before the picture. Upstream z486 and ao486 have
+the same gate; HDMI never showed it in the 256-colour modes, where the scaler reads the
+picture memory itself. And over direct video the last line was missing: the MiSTer
+framework ends the picture it sends three lines before the vertical sync, and VESA's
+800x600 has one blank line there. The fork now ends it one line before the sync, the one
+place where it changes a file of the framework.
+
+**1024x768 over direct video.** Since release 14 an HDMI-to-VGA adapter gave a VGA monitor
+no picture in this mode and a scaler a noisy one, while the analog port was clean. The
+logic on the pixel clock had only been checked for 14 MHz by the timing analysis and was
+good for 61; 1024x768 runs it at 65 and the 24-bit mode at 75. The clock is now constrained
+for its fastest rate, and the logic is good for over 100 MHz.
+
+**Audio Boost does what its name says.** With it at 2x or 4x some games got quieter instead
+of louder and their loud passages cracked (The Secret of Monkey Island with MT-32 music lost
+13 dB at 2x): the Sound Blaster's last sample stays in the mix as a constant offset, which
+pushed everything past the booster's knee, and the booster wrapped around where it should
+limit. The mix now carries no offset and the booster saturates: the same scene gains 6 dB
+at 2x and 12 dB at 4x. Stock z486 and ao486 have the same fault.
+[docs/AUDIO_BOOST.md](docs/AUDIO_BOOST.md) has the cause, the fix and the measurements.
+
+**Five small corrections in the VGA block,** each found by reading the code against the
+standard or taken from ao486: the Character Map Select register shows the font block it
+names when both of its fields name the same block; write mode 3 applies the logical
+function (AND, OR, XOR) as the other write modes do; the CRTC index register reads back at
+3B4h as well as at 3D4h; the screen is dark while the sequencer is held in reset (ao486
+#248); and a program that moves the vertical retrace during a frame gets one sync pulse
+per frame, not two (ao486 #247). `tests/programs/vga3.asm` is a DOS program that shows the
+first three on any PC, a real one included.
+
+**Room on the chip.** The block that retunes the pixel clock's PLL was Intel's full
+reconfiguration core, 1,240 logic cells; it is now the cut-down copy of that core which the
+MiSTer framework itself uses for the HDMI clock, about 220, with the same clock rates
+measured on the hardware in every mode. The core fills 93 % of the FPGA instead of 98. Two
+parts of the stock build are left out all the same: upstream's new hardware debugger
+(`z486-dbg`; the stock core has it, and if you need it in the fork, open an issue) and the
+framework's composite and S-Video encoder (`vga_mode=svideo` or `cvbs`), which was never
+usable with this core as shipped.
+
+What you will notice: on a CRT, text and the 640-dot modes sit about 3 mm further right
+than with release 17, mode 13h and the EGA and CGA 320x200 games twice that, and those
+games now line up with the DOS prompt; the monitor's horizontal position may want one
+touch. A scaler on the analog port or behind an HDMI-to-VGA adapter needs its crop set once
+more, since every picture moved; the README's FAQ has what a RetroTINK needed. The picture
+through the HDMI scaler does not move, and neither does the TV output. Nothing in the
+settings resets. The boot ROMs are upstream's as before, those of its 20261207 release.
+
+Release 17's entry said of issue #2 that the word of a monitor that showed the fault was
+still to come. It came the same evening: the reporter's monitor shows every colour with
+release 17.
+
+How it was checked: in simulation, with a self-checking bench for each change: the picture window
+of each mode with the register values the BIOS leaves behind (`tb_vga_porch`, 16 cases), the
+five VGA corrections (`tb_vga_fixes`), what a direct-video device receives against what MiSTer
+tells it, with 800x600's blanking and vertical timing among the cases (`tb_dv_sink`), the
+PLL's reconfiguration against Intel's full core (`tb_dot_pll_cfg`) and the audio mix
+(`tb_audio_mix`). On the release binary: the raster read back from the hardware in fourteen
+modes and compared with a table; the frame rate timed in every clock family, to see that the
+pixel clock runs at its rate; the test frame with its ruler lines complete at all four edges
+in 800x600 and in the 24-bit mode, on a VGA CRT on the analog port and behind an HDMI-to-VGA
+adapter with a RetroTINK 6X; the VGA corner-case program and the Gravis UltraSound's read-back
+test clean; and the launch test over 42 games, each with a camera shot of the CRT and its end
+screen compared with release 17's: 40 the same kind of screen, two better (Apache, Beneath a
+Steel Sky), none worse. On the test build of the evening before, the same frame in 320x200,
+320x240, 640x400, 640x480 and 1024x768 on both displays. Not on this binary: Audio Boost was
+measured on the test build of 2026-11-24, which has the same audio code; the 15 kHz TV output
+was not looked at on a TV; and no scaler that reads MiSTer's direct-video metadata was at hand.
 
 ## Release 17, `z486nv_20261118` (2026-11-18)
 

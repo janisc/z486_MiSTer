@@ -25,7 +25,8 @@ reported the blank band (issue #1) confirmed on release 14 that it is gone. Not 
 the direct-video output, and the HDMI scaler's behaviour at
 mode switches over a long session (the scaler sees a new input clock at each switch, like it does
 on cores that switch their video PLL). No game list was run on the release binary beyond the
-owner's usual spot checks. The core sits at 98 % of the device, see "Cost". Release 14 also
+owner's usual spot checks. The core sat at 98 % of the device then; "Cost" has the figure
+since release 18. Release 14 also
 carried a fix for a 24bpp bug present since release 7 (the picture sat one pixel right of its
 blanking window and the last column was black), and that fix had a slip of its own: it routed
 every other mode's blanking through one of the two registers meant for 24bpp, so release 14
@@ -92,11 +93,13 @@ Three pieces, each small, the renderer untouched in principle:
    1. The video cleaner, gamma, the mt32-pi overlay and the TV line store stay at 85 MHz in front
    of the FIFOs; the TV raster is sampled per dot into the second FIFO.
 
-The PLL is reprogrammed by the framework's own reconfiguration IP (`sys/pll_cfg`,
-`altera_pll_reconfig`), untouched, driven over its Avalon slave by a small table machine
-(`src/soc/dot_pll_cfg.v`): per request six writes (waitrequest mode, N bypassed, M, the fractional
-K, C0, start), each when the IP is not holding waitrequest, which it does until the sequence is
-through and the PLL has relocked. A mode switch therefore goes: the VGA block selects a new family,
+The PLL is reprogrammed by the framework's cut-down reconfiguration core
+(`sys/pll_cfg/pll_cfg_hdmi.v`, the one MiSTer uses for the HDMI clock; releases 14 to 17 used
+the full `altera_pll_reconfig` IP in `sys/pll_cfg/pll_cfg.v`), untouched, driven over its
+Avalon slave by a small table machine (`src/soc/dot_pll_cfg.v`): per request six writes
+(waitrequest mode, N bypassed, M, the fractional K, the output counter, start), each when the
+core is not holding waitrequest, which it does until the sequence is through and the PLL has
+relocked. A mode switch therefore goes: the VGA block selects a new family,
 the table machine reprograms the PLL (about a millisecond), the renderer runs on its fallback
 divider meanwhile, then the enable slaves to the PLL again and the FIFO re-centres. The HDMI
 transmitter and the scaler see a new clock at each switch, as they do on cores that switch their
@@ -104,12 +107,13 @@ video PLL on the fly.
 
 ## Cost
 
-Measured on build 12: 41,123 ALMs, 98 % of the device, of which the reconfiguration IP takes
-about 1,120 (see "Lessons" for why it cannot be trimmed); the two FIFOs cost one M10K each and
-about 40 ALMs apiece; the enable module 9 ALMs; the PLL is one of the free fractional PLLs. The
-HDMI PLL's setup slack is marginal and seed-dependent (+0.3 ns on build 12, -0.3 ns on an earlier
-seed), so a seed sweep precedes any release from this branch; clk_sys timing is the usual z486
-figure.
+Measured on release 18 (fitter seed 11): 39,118 ALMs, 93 % of the device. The dot clock's own
+parts: the reconfiguration block about 240 ALMs (the framework's cut-down core 216, the table
+machine 27), the two FIFOs one M10K each and about 40 ALMs apiece, the enable module about 10;
+the PLL is one of the free fractional PLLs. Releases 14 to 17 carried the full reconfiguration
+IP instead, about 1,200 ALMs, and sat at 98 % (see "Lessons"). The HDMI PLL's setup slack is
+marginal and seed-dependent (between -0.8 and +0.6 ns over the fourteen seeds of release 18's
+sweep), so a seed sweep precedes any release; clk_sys timing is the usual z486 figure.
 
 ## Diagnostics
 
@@ -122,12 +126,21 @@ Two read-only ports exist for checking the state from DOS (for instance with DEB
 
 ## Lessons, for anyone touching this
 
-- **The framework's reconfiguration IP stays as it is.** Three home-made DPRIO drivers (the last
-  two matching the IP's bus cycle for cycle in co-simulation) and a copy of the IP trimmed to one
-  output counter all wrote the same register values, verified by read-back, and the PLL ignored
-  every one of them on silicon. The one-counter trim is bus-identical in simulation; whatever the
-  tools do with it is below what the simulation models and the post-fit netlists show, and the
-  Altera atom models are encrypted. Only the untouched IP reconfigures the PLL on the card.
+- **The PLL's output is not on counter 0, and the fitter is the one who knows.** Three
+  home-made DPRIO drivers (the last two matching the full IP's bus cycle for cycle in
+  co-simulation) and a copy of the IP trimmed to one output counter all wrote the same register
+  values, verified by read-back, and the PLL ignored every one of them on silicon; only the
+  untouched IP changed the clock, and releases 14 to 17 paid about 1,200 ALMs for it. The reason
+  was found on 2026-12-08: the IP does not write the counter the user names. Its counter-select
+  cells (`lcell_cnt_sel_*`) are rewritten by the fitter after placement, so that "counter 0"
+  becomes the physical counter the output sits on, which is counter 5 for this PLL as for the
+  HDMI PLL (`PLLOUTPUTCOUNTER_..._Y5` in the fit report). The drivers wrote DPRIO register 00h,
+  counter 0: the value landed, read back, and the output never changed. The framework's
+  cut-down core writes counter 5 always, and it is what the core uses now. Two things follow.
+  A simulation that is register-identical proves nothing about a primitive the tools patch
+  after synthesis: the bench must tell the reference IP "counter 5". And after a framework
+  update or a change to `pll_video`, the fit report must still show the output counter at Y5,
+  and the clock rates must be measured on the card again.
 - **Never pin the video PLL.** With `CLK_VIDEO` on the dot clock the video PLL is the HDMI
   transmitter's clock source, and only the PLL at X89_Y1 reaches that clock driver.
 - **Gray codes must be registers.** Gray pointers computed by logic from the binary counters and
