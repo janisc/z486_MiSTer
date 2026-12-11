@@ -125,9 +125,9 @@ localparam bit ENABLE_HW_DEBUG = 1'b0;
 `else
 localparam bit ENABLE_HW_DEBUG = 1'b1;
 `endif
-localparam DCACHE_SET_BITS = 7;   // dcache size: 8 = 16KB, 7 = 8KB (4 ways x 16B/line)
+localparam DCACHE_SET_BITS = 7;   // dcache size: 8 = 16KB, 7 = 8KB (4 ways x 16B/line, backed by L2)
 localparam DCACHE_LINE_WRAP = 1'b1; // the SDRAM backend wraps line reads (critical word first)
-localparam ICACHE_SET_BITS = 7;   // icache size: 8 = 16KB, 7 = 8KB
+localparam ICACHE_SET_BITS = 7;   // icache size: 8 = 16KB, 7 = 8KB (backed by L2)
 localparam ENABLE_X87 = 1'b1;     // Experimental x87 sidecar build
 localparam ENABLE_CMS = 1'b0;     // Save about 1K ALMs; OPL2/3 remains available.
 
@@ -153,9 +153,9 @@ localparam CONF_STR = {
 	"h2P1O[120:118],TV V-position,0,+4,+8,+12,+16,-4,-8,-12;",
 	"h2P1O[121],TV hi-res modes,Line drop,Interlace;",
 	"P1oDE,Scale,Normal,V-Integer,Narrower HV-Integer,Wider HV-Integer;",
-	"P1oM,Border,No,Yes;",
+	"P1oN,Border,No,Yes;",
 	"P1-;",
-	"P1oP,FM mode,OPL3,OPL2 compatibility;",
+	"P1oS,FM mode,OPL3,OPL2 compatibility;",
 	"P1OIJ,PC Speaker Volume,1,2,3,4;",
 	"P1OKL,Audio Boost,No,2x,4x;",
 	"P1oBC,Stereo Mix,none,25%,50%,100%;",
@@ -173,7 +173,7 @@ localparam CONF_STR = {
 	"P2-;",
 	"P2oTU,RAM Size,64MB,128MB,16MB,32MB;", // Lowercase 'o' maps T/U to status[62:61].
 	"P2-;",
-	"P2O8A,CPU Speed,Full,56 MHz,30 MHz,15 MHz,6 MHz,5 MHz,4 MHz,3 MHz;",
+	"P2O[100:98],CPU Speed,Full,56 MHz,30 MHz,15 MHz,6 MHz,5 MHz,4 MHz,3 MHz;",
 	"P2O[96],L1 Cache,On,Off;",
 	"P2O[97],x87 FPU,On,Off (at reset);",
 	"P2O[95],CPU Pipeline,Fast,Compatible;",
@@ -230,7 +230,7 @@ wire [127:0] status;
 wire         fb_native;              // framebuffer mode rendered natively (svga_linebuf)
 wire   [1:0] fb_bpp;                 // ... at 0 = 8, 1 = 16, 2 = 24 bits per pixel
 wire         video_dac_565;          // HiColor DAC command register: 16bpp framebuffer is 5:6:5
-wire  [2:0] cpu_speed_osd = status[10:8]; // Original four OSD encodings are unchanged.
+wire  [2:0] cpu_speed_osd = status[100:98]; // Keep status[9:8] aligned with ao486 video flags.
 wire  [1:0] buttons;
 wire [10:0] ps2_key;
 wire [24:0] ps2_mouse;
@@ -734,6 +734,8 @@ wire [31:0] guest_mem0_addr;
 wire [31:0] guest_mem0_din;
 wire [31:0] guest_mem0_dout;
 wire        guest_mem0_resp_valid;
+wire [127:0] guest_mem0_line_dout;
+wire        guest_mem0_line_resp_valid;
 wire  [3:0] guest_mem0_be;
 wire  [7:0] guest_mem0_burstcount;
 wire        guest_mem0_line_read;
@@ -828,6 +830,7 @@ z486_hw_debug #(
 	.bus_mem0_valid      (guest_mem0_valid),
 	.bus_mem0_ready      (guest_mem0_ready),
 	.bus_mem0_resp_valid (guest_mem0_resp_valid),
+	.bus_mem0_line_resp_valid(guest_mem0_line_resp_valid),
 	.core_mem1_valid     (core_mem1_valid),
 	.core_mem1_ready     (core_mem1_ready),
 	.core_mem1_write     (guest_mem1_write),
@@ -883,6 +886,8 @@ split_sdram_backend #(
 	.mem0_din(guest_mem0_din),
 	.mem0_dout(guest_mem0_dout),
 	.mem0_resp_valid(guest_mem0_resp_valid),
+	.mem0_line_dout(guest_mem0_line_dout),
+	.mem0_line_resp_valid(guest_mem0_line_resp_valid),
 	.mem0_be(guest_mem0_be),
 	.mem0_burstcount(guest_mem0_burstcount),
 	.mem0_wrap(guest_mem0_line_read),
@@ -960,8 +965,8 @@ system #(
 	.ext_mem0_din        (guest_mem0_din),
 	.ext_mem0_dout       (guest_mem0_dout),
 	.ext_mem0_resp_valid (guest_mem0_resp_valid),
-	.ext_mem0_line_dout  (128'd0),
-	.ext_mem0_line_resp_valid(1'b0),
+	.ext_mem0_line_dout  (guest_mem0_line_dout),
+	.ext_mem0_line_resp_valid(guest_mem0_line_resp_valid),
 	.ext_mem0_be         (guest_mem0_be),
 	.ext_mem0_burstcount (guest_mem0_burstcount),
 	.ext_mem0_line_read  (guest_mem0_line_read),
@@ -1084,7 +1089,7 @@ system #(
 	.video_g             (core_g),
 	.video_b             (core_b),
 	.video_f60           (video_f60),
-	.video_border        (status[54]),   // OSD "Border" (oM): show the overscan border, hidden by default as on ao486 (both outputs share one raster)
+	.video_border        (status[55]),   // OSD "Border" (oN), aligned with ao486 (avoids 0MHz oJM preset bit 54); both outputs share one raster
 	.video_tvmode        (tv15_en),
 	.video_vstretch      (tv15_en & ~status[126]), // OSD "TV frame rate" (O[126]): 60 Hz pads 70 Hz frames to 524 rows in TV mode
 	.video_vzoom         (tv15_en & status[125]),  // OSD "TV picture" (O[125]): Fill = every 5th display scanline twice (200 rows into 240 TV lines)
@@ -1124,7 +1129,7 @@ system #(
 	.sample_gus_l        (sample_gus_l),
 	.sample_gus_r        (sample_gus_r),
 	.gus_enable          (status[117]),  // OSD "Gravis UltraSound" (O[117])
-	.sound_fm_mode       (~status[57]),
+	.sound_fm_mode       (~status[60]),
 	.sound_cms_en        (1'b0),
 	.speaker_out         (speaker_out),
 	.sbp                 (sbp),

@@ -41,6 +41,7 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
+(* altera_attribute = "-name OPTIMIZATION_TECHNIQUE AREA; -name QII_AUTO_PACKED_REGISTERS NORMAL" *)
 module opl3
     import opl3_pkg::*;
 (
@@ -72,7 +73,11 @@ module opl3
         .reset
     );
 
-    host_if host_if (
+    // ISA port accesses are paced by the SoC IO adapter. Test real timer
+    // behaviour without the legacy read-count-based forced overflow.
+    host_if #(
+        .ENABLE_SW_DETECTION(1'b0)
+    ) host_if (
         .*
     );
 

@@ -12,7 +12,12 @@
 //
 `timescale 1ns/1ns
 
-module iobus_adapter (
+module iobus_adapter #(
+    parameter integer CLOCK_RATE_HZ = 50_000_000,
+    // 8 MHz ISA: six BCLKs for an 8-bit transfer, plus six BCLKs
+    // of command recovery (a conservative, programmable chipset timing).
+    parameter integer OPL_ISA_BCLKS = 12
+) (
     input              clk,
     input              reset_n,
 
@@ -44,12 +49,17 @@ module iobus_adapter (
     output reg         ide_32,
     input              ide_hold,          // fast-read data port: word not yet from the HPS
 
+    // VGA/SVGA posted write FIFO active indicator (orders VGA I/O 0x3B0-0x3DF after writes)
+    input              vga_wr_pending,
+
     // (direct_handled removed - all ports go through byte FSM for simplicity)
     input       [7:0]  direct_readdata,   // unused, kept for port compatibility
     input              direct_handled     // unused, kept for port compatibility
 );
 
-// FSM: for each byte, reads take 3 cycles (ISSUE → WAIT → CAPTURE),
+// FSM: normally, each byte read takes 3 cycles (ISSUE → WAIT → CAPTURE),
+// with extra WAIT cycles for OPL ISA timing. The address remains stable
+// and the read data is captured only after the wait has elapsed.
 // writes take an ISSUE cycle followed by a low-strobe gap.  The gap keeps
 // adjacent bytes as distinct peripheral transactions; some devices detect
 // writes by edge rather than by sampling every cycle that io_write is high.
@@ -83,6 +93,22 @@ reg [3:0]  active_be;    // byte enables to process
 reg        is_read;      // 1=read, 0=write
 reg [31:0] write_data;   // captured write data
 reg [31:0] read_accum;   // accumulated read data
+// Extend only the OPL/SB FM port cycles, not the peripheral strobe.
+// Round up to whole system clocks; two cycles are already spent in the FSM.
+localparam integer OPL_CYCLE_CLKS = (CLOCK_RATE_HZ * OPL_ISA_BCLKS + 7_999_999) / 8_000_000;
+localparam integer OPL_EXTRA_CLKS = (OPL_CYCLE_CLKS > 2) ? OPL_CYCLE_CLKS - 2 : 0;
+localparam integer OPL_WAIT_BITS = (OPL_EXTRA_CLKS > 0) ? $clog2(OPL_EXTRA_CLKS + 1) : 1;
+reg [OPL_WAIT_BITS-1:0] opl_wait;
+
+// Match all FM port aliases in sound.v (including the shared CMS ports).
+function automatic is_opl_port(input [15:0] port_addr);
+    begin
+        is_opl_port = (port_addr[15:2] == (16'h0388 >> 2)) ||
+                      (port_addr[15:2] == (16'h0220 >> 2)) ||
+                      (port_addr[15:1] == (16'h0228 >> 1));
+    end
+endfunction
+
 reg        was_active;   // Guard: prevent re-triggering until CPU deasserts IO signals
 
 // Combinational: port address
@@ -94,13 +120,19 @@ wire [15:0] base_port = {cpu_addr, 2'b00};
 // byte FSM and read 0x170 then 0x171 (data low + error reg) -> garbage.
 wire ide_data_port = ((base_port == 16'h01F0) || (base_port == 16'h0170)) && cpu_be[0];
 
+// VGA/ET4000 I/O registers (0x3B0-0x3DF) must wait until posted VGA/SVGA writes drain.
+wire vga_io_port = (base_port[15:4] == 12'h03B) ||
+                   (base_port[15:4] == 12'h03C) ||
+                   (base_port[15:4] == 12'h03D);
+wire vga_io_hold = vga_io_port && vga_wr_pending;
+
 // The next peripheral address, exposed so the system can register its device
 // selects on the same edge that loads io_address.
 always @(*) begin
     io_address_load = 1'b0;
     io_address_next = io_address;
     case (state)
-        S_IDLE:   if (!was_active && (cpu_io_rd || cpu_io_wr)) begin
+        S_IDLE:   if (!was_active && !vga_io_hold && (cpu_io_rd || cpu_io_wr)) begin
                       io_address_load = 1'b1; io_address_next = base_port;
                   end
         S_ISSUE0: if (active_be[0]) begin io_address_load = 1'b1; io_address_next = byte_addr[15:0]; end
@@ -122,6 +154,7 @@ always @(posedge clk) begin
         ide_read <= 1'b0;
         ide_write <= 1'b0;
         was_active <= 1'b0;
+        opl_wait <= 0;
     end else begin
         // Deassert strobes by default
         io_read <= 1'b0;
@@ -136,7 +169,7 @@ always @(posedge clk) begin
                     was_active <= 1'b1;
                 else if (was_active)
                     was_active <= 1'b0;
-                else if (cpu_io_rd || cpu_io_wr) begin
+                else if ((cpu_io_rd || cpu_io_wr) && !vga_io_hold) begin
                     byte_addr <= {16'h0, base_port};
                     active_be <= cpu_be;
                     is_read <= cpu_io_rd;
@@ -153,8 +186,16 @@ always @(posedge clk) begin
                             ide_writedata <= cpu_din;
                         end
                         state <= S_IDE32;
-                    end else begin
+                    end else if (cpu_be[0]) begin
                         state <= S_ISSUE0;
+                    end else if (cpu_be[1]) begin
+                        state <= S_ISSUE1;
+                    end else if (cpu_be[2]) begin
+                        state <= S_ISSUE2;
+                    end else if (cpu_be[3]) begin
+                        state <= S_ISSUE3;
+                    end else begin
+                        state <= S_DONE;
                     end
                 end
             end
@@ -164,24 +205,60 @@ always @(posedge clk) begin
             // ================================================================
             S_ISSUE0: begin
                 if (active_be[0]) begin
+                    opl_wait <= is_opl_port(byte_addr[15:0]) ? OPL_EXTRA_CLKS[OPL_WAIT_BITS-1:0] : {OPL_WAIT_BITS{1'b0}};
                     if (is_read)
                         io_read <= 1'b1;
                     else begin
                         io_write <= 1'b1;
                         io_writedata <= write_data[7:0];
                     end
-                end
-                if (active_be[0])
                     state <= S_WAIT0;
-                else
+                end else if (active_be[1]) begin
                     state <= S_ISSUE1;
+                end else if (active_be[2]) begin
+                    state <= S_ISSUE2;
+                end else if (active_be[3]) begin
+                    state <= S_ISSUE3;
+                end else begin
+                    state <= S_DONE;
+                end
             end
 
-            S_WAIT0: if (!io_wait) state <= is_read ? S_CAP0 : S_ISSUE1;
+            S_WAIT0: begin
+                if (io_wait) begin
+                    state <= S_WAIT0;   // the selected peripheral needs more time: the wait state is held
+                end else if (opl_wait != 0) begin
+                    opl_wait <= opl_wait - 1'b1;
+                end else if (is_read) begin
+                    state <= S_CAP0;
+                end else if (active_be[1]) begin
+                    state <= S_ISSUE1;
+                end else if (active_be[2]) begin
+                    state <= S_ISSUE2;
+                end else if (active_be[3]) begin
+                    state <= S_ISSUE3;
+                end else begin
+                    cpu_dout <= read_accum;
+                    cpu_io_ready <= 1'b1;
+                    was_active <= 1'b1;
+                    state <= S_IDLE;
+                end
+            end
 
             S_CAP0: begin
                 read_accum[7:0] <= io_readdata;
-                state <= S_ISSUE1;
+                if (active_be[1]) begin
+                    state <= S_ISSUE1;
+                end else if (active_be[2]) begin
+                    state <= S_ISSUE2;
+                end else if (active_be[3]) begin
+                    state <= S_ISSUE3;
+                end else begin
+                    cpu_dout <= {read_accum[31:8], io_readdata};
+                    cpu_io_ready <= 1'b1;
+                    was_active <= 1'b1;
+                    state <= S_IDLE;
+                end
             end
 
             // ================================================================
@@ -189,24 +266,54 @@ always @(posedge clk) begin
             // ================================================================
             S_ISSUE1: begin
                 if (active_be[1]) begin
+                    opl_wait <= is_opl_port(byte_addr[15:0] + 16'd1) ? OPL_EXTRA_CLKS[OPL_WAIT_BITS-1:0] : {OPL_WAIT_BITS{1'b0}};
                     if (is_read)
                         io_read <= 1'b1;
                     else begin
                         io_write <= 1'b1;
                         io_writedata <= write_data[15:8];
                     end
-                end
-                if (active_be[1])
                     state <= S_WAIT1;
-                else
+                end else if (active_be[2]) begin
                     state <= S_ISSUE2;
+                end else if (active_be[3]) begin
+                    state <= S_ISSUE3;
+                end else begin
+                    state <= S_DONE;
+                end
             end
 
-            S_WAIT1: if (!io_wait) state <= is_read ? S_CAP1 : S_ISSUE2;
+            S_WAIT1: begin
+                if (io_wait) begin
+                    state <= S_WAIT1;   // the selected peripheral needs more time: the wait state is held
+                end else if (opl_wait != 0) begin
+                    opl_wait <= opl_wait - 1'b1;
+                end else if (is_read) begin
+                    state <= S_CAP1;
+                end else if (active_be[2]) begin
+                    state <= S_ISSUE2;
+                end else if (active_be[3]) begin
+                    state <= S_ISSUE3;
+                end else begin
+                    cpu_dout <= read_accum;
+                    cpu_io_ready <= 1'b1;
+                    was_active <= 1'b1;
+                    state <= S_IDLE;
+                end
+            end
 
             S_CAP1: begin
                 read_accum[15:8] <= io_readdata;
-                state <= S_ISSUE2;
+                if (active_be[2]) begin
+                    state <= S_ISSUE2;
+                end else if (active_be[3]) begin
+                    state <= S_ISSUE3;
+                end else begin
+                    cpu_dout <= {read_accum[31:16], io_readdata, read_accum[7:0]};
+                    cpu_io_ready <= 1'b1;
+                    was_active <= 1'b1;
+                    state <= S_IDLE;
+                end
             end
 
             // ================================================================
@@ -214,24 +321,48 @@ always @(posedge clk) begin
             // ================================================================
             S_ISSUE2: begin
                 if (active_be[2]) begin
+                    opl_wait <= is_opl_port(byte_addr[15:0] + 16'd2) ? OPL_EXTRA_CLKS[OPL_WAIT_BITS-1:0] : {OPL_WAIT_BITS{1'b0}};
                     if (is_read)
                         io_read <= 1'b1;
                     else begin
                         io_write <= 1'b1;
                         io_writedata <= write_data[23:16];
                     end
-                end
-                if (active_be[2])
                     state <= S_WAIT2;
-                else
+                end else if (active_be[3]) begin
                     state <= S_ISSUE3;
+                end else begin
+                    state <= S_DONE;
+                end
             end
 
-            S_WAIT2: if (!io_wait) state <= is_read ? S_CAP2 : S_ISSUE3;
+            S_WAIT2: begin
+                if (io_wait) begin
+                    state <= S_WAIT2;   // the selected peripheral needs more time: the wait state is held
+                end else if (opl_wait != 0) begin
+                    opl_wait <= opl_wait - 1'b1;
+                end else if (is_read) begin
+                    state <= S_CAP2;
+                end else if (active_be[3]) begin
+                    state <= S_ISSUE3;
+                end else begin
+                    cpu_dout <= read_accum;
+                    cpu_io_ready <= 1'b1;
+                    was_active <= 1'b1;
+                    state <= S_IDLE;
+                end
+            end
 
             S_CAP2: begin
                 read_accum[23:16] <= io_readdata;
-                state <= S_ISSUE3;
+                if (active_be[3]) begin
+                    state <= S_ISSUE3;
+                end else begin
+                    cpu_dout <= {read_accum[31:24], io_readdata, read_accum[15:0]};
+                    cpu_io_ready <= 1'b1;
+                    was_active <= 1'b1;
+                    state <= S_IDLE;
+                end
             end
 
             // ================================================================
@@ -239,24 +370,40 @@ always @(posedge clk) begin
             // ================================================================
             S_ISSUE3: begin
                 if (active_be[3]) begin
+                    opl_wait <= is_opl_port(byte_addr[15:0] + 16'd3) ? OPL_EXTRA_CLKS[OPL_WAIT_BITS-1:0] : {OPL_WAIT_BITS{1'b0}};
                     if (is_read)
                         io_read <= 1'b1;
                     else begin
                         io_write <= 1'b1;
                         io_writedata <= write_data[31:24];
                     end
-                end
-                if (active_be[3])
                     state <= S_WAIT3;
-                else
+                end else begin
                     state <= S_DONE;
+                end
             end
 
-            S_WAIT3: if (!io_wait) state <= is_read ? S_CAP3 : S_DONE;
+            S_WAIT3: begin
+                if (io_wait) begin
+                    state <= S_WAIT3;   // the selected peripheral needs more time: the wait state is held
+                end else if (opl_wait != 0) begin
+                    opl_wait <= opl_wait - 1'b1;
+                end else if (is_read) begin
+                    state <= S_CAP3;
+                end else begin
+                    cpu_dout <= read_accum;
+                    cpu_io_ready <= 1'b1;
+                    was_active <= 1'b1;
+                    state <= S_IDLE;
+                end
+            end
 
             S_CAP3: begin
                 read_accum[31:24] <= io_readdata;
-                state <= S_DONE;
+                cpu_dout <= {io_readdata, read_accum[23:0]};
+                cpu_io_ready <= 1'b1;
+                was_active <= 1'b1;
+                state <= S_IDLE;
             end
 
             // ================================================================
