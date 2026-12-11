@@ -317,7 +317,7 @@ reg  [18:0] mix_tmp_r;
 wire [15:0] mix_dry_l;
 wire [15:0] mix_dry_r;
 reg   [8:0] dc_div = 0;
-wire        dc_ce = &dc_div;   // CLK_AUDIO / 512 = 48 kHz
+reg         dc_ce = 0;         // CLK_AUDIO / 512 = 48 kHz
 reg  [15:0] core_audio_l_r;
 reg  [15:0] core_audio_r_r;
 wire        dummy_sd_clk;
@@ -1280,6 +1280,7 @@ always @(posedge CLK_AUDIO) begin
 	end
 
 	dc_div <= dc_div + 1'd1;
+	dc_ce  <= &dc_div;
 end
 
 mix_dc_block dcb_l(CLK_AUDIO, dc_ce, mix_tmp_l, mix_dry_l);
