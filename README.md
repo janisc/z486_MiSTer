@@ -45,84 +45,70 @@ display:
 The analog port and HDMI work at the same time. The FAQ has the reasons and the details
 for each display, and how update_all can install the core and keep it current.
 
-## What is new in release 18
+## What is new in release 19
 
-Built on z486 20261207, and mostly about what a monitor or a scaler receives.
+Built on z486 20261211: upstream's new CPU under the fork's video and sound. The fork's own
+parts are release 18's.
 
-**A faster CPU, from upstream.** z486 20261207 replaces the old 80386 microcode and its
-fast paths with one wide micro-op pipeline and adds branch prediction. Upstream's figures
-at 85 MHz against 20261025: 3DBench +21 %, Doom +10 %, Quake +13 %, Norton SysInfo +56 %,
-with 16-bit programs gaining most. Its own caution applies here too: "There may be some
-instabilities. We'll fix them over time." In the launch test here, 42 games against release
-17's run of the same list, 40 ended in the same kind of screen and two did better: Apache,
-which page-faulted at startup before, starts, and Beneath a Steel Sky plays its intro where
-it had stopped with an error.
+**A faster CPU again, from upstream.** z486 20261211 completes the redesign that 20261207
+began. The CPU has a six-stage pipeline, a 32 KB second-level cache behind the first-level
+ones and a queue for writes to the video memory, and the x87 multiplies, divides and
+converts on the FPGA's DSP blocks. Upstream's figures at 85 MHz against 20261207: Quake
++23 %, 3DBench +17 %, PC Player Bench +11 %, Doom +10 %; Norton SysInfo is 6 % lower.
+Upstream's fixes come along: Command & Conquer (task-gate faults under DOS/4GW), FastDoom
+with `-vsync`, Windows 95 stability, a hang when `SYSCTL` changed the CPU speed under DOS,
+ISA-like timing on the FM ports, and Windows NT 4.0 boots, in upstream's words "initial
+support; expect some instability". NT was not tried on the fork.
 
-**Every mode on the VESA and IBM position (issue #3).** Release 17 put the picture where
-IBM's register values put it. The core's VGA BIOS is Tseng's, though, and after loading a
-mode it delays the horizontal sync by one character, two in mode 13h, for the video DAC it
-finds. On a card with that DAC the pixels leave a character later as well, so there the
-picture ends up on the standard place; the core's DAC had no such delay, and every picture
-sat a character early against the sync: 8 dots in text and the 640-dot modes, 16 in mode
-13h and in the 320-pixel EGA and CGA modes. A scaler that takes a fixed window after the
-sync cut the left edge, three pixels in 320x200 games on a RetroTINK. The core now delays
-the pixels as that DAC does. From the end of the sync to the picture it is 54 dots in
-text, 48 in the 640-dot modes and mode 13h and 88 in 800x600, the timing tables' own
-figures, and 32 or 36 in the 40-column modes with their longer sync.
+**Three settings go back to their defaults, once.** Upstream moved `Border`, `FM mode` and
+`CPU Speed` to the places where ao486 keeps them in a settings file, so that a file written
+for ao486, as the 0MHz collection ships them, means the same here. A choice you had saved
+for one of the three is not seen any more: `Border` is `No`, `FM mode` is `OPL3` and
+`CPU Speed` is `Full` until you set it again in the OSD and save. The same holds for the
+settings file of a single game (a launcher with its own `setname`). Everything else stays
+as saved, the fork's own options included.
 
-**800x600 is complete.** Two faults, both in this mode only, because the BIOS's 800x600
-timing leaves less room around the picture than any other. The first column of the picture
-was black on the analog port and over direct video (two columns in the 16-colour mode): the
-VGA block switched its colour look-up off during blanking one dot late, and this timing
-ends the blanking in the very character before the picture. Upstream z486 and ao486 have
-the same gate; HDMI never showed it in the 256-colour modes, where the scaler reads the
-picture memory itself. And over direct video the last line was missing: the MiSTer
-framework ends the picture it sends three lines before the vertical sync, and VESA's
-800x600 has one blank line there. The fork now ends it one line before the sync, the one
-place where it changes a file of the framework.
+**The boot ROM.** Upstream's release brings a new `boot0.rom` and asks for it with Windows
+NT 4.0. The fork ships no ROMs: take `boot0.rom` and `boot1.rom` from upstream's 20261211
+release, as for the stock core. The release was tested with the new one. A test build of
+the evening before, from the same source, ran the launch test with the old one too, with
+the same results.
 
-**1024x768 over direct video.** Since release 14 an HDMI-to-VGA adapter gave a VGA monitor
-no picture in this mode and a scaler a noisy one, while the analog port was clean. The
-logic on the pixel clock had only been checked for 14 MHz by the timing analysis and was
-good for 61; 1024x768 runs it at 65 and the 24-bit mode at 75. The clock is now constrained
-for its fastest rate, and the logic is good for over 100 MHz.
+**The chip is full again.** The new CPU is larger: the core fills 98 % of the FPGA, where
+release 18 had come down to 93 %. So the two parts of the stock build that release 18 left
+out stay out: upstream's hardware debugger (`z486-dbg`; the stock core has it, and if you
+need it in the fork, open an issue) and the framework's composite and S-Video encoder
+(`vga_mode=svideo` or `cvbs`), which was never usable with this core as shipped.
 
-**Audio Boost does what its name says.** With it at 2x or 4x some games got quieter instead
-of louder and their loud passages cracked (The Secret of Monkey Island with MT-32 music lost
-13 dB at 2x): the Sound Blaster's last sample stays in the mix as a constant offset, which
-pushed everything past the booster's knee, and the booster wrapped around where it should
-limit. The mix now carries no offset and the booster saturates: the same scene gains 6 dB
-at 2x and 12 dB at 4x. Stock z486 and ao486 have the same fault.
-[docs/AUDIO_BOOST.md](docs/AUDIO_BOOST.md) has the cause, the fix and the measurements.
+**The fork's part is small this time.** The Gravis UltraSound's wait line is carried over
+into upstream's rewritten I/O adapter, and a bench holds it there (`tests/tb_iobus_wait.sv`).
+The audio mix's DC blocker takes its 48 kHz tick from a register, as in the version of that
+fix which ao486 merged. The VGA block, the pixel clock and both outputs are release 18's.
 
-**Five small corrections in the VGA block,** each found by reading the code against the
-standard or taken from ao486: the Character Map Select register shows the font block it
-names when both of its fields name the same block; write mode 3 applies the logical
-function (AND, OR, XOR) as the other write modes do; the CRTC index register reads back at
-3B4h as well as at 3D4h; the screen is dark while the sequencer is held in reset (ao486
-#248); and a program that moves the vertical retrace during a frame gets one sync pulse
-per frame, not two (ao486 #247). `tests/programs/vga3.asm` is a DOS program that shows the
-first three on any PC, a real one included.
+**Three of release 18's fixes are in ao486 now.** The first picture dot of 800x600, the
+three register corrections in the VGA block and the Audio Boost fix went out as pull
+requests after release 18. ao486 merged all three
+([#257](https://github.com/MiSTer-devel/ao486_MiSTer/pull/257),
+[#258](https://github.com/MiSTer-devel/ao486_MiSTer/pull/258),
+[#259](https://github.com/MiSTer-devel/ao486_MiSTer/pull/259)). At z486 they are open
+([#134](https://github.com/nand2mario/z486_MiSTer/pull/134),
+[#135](https://github.com/nand2mario/z486_MiSTer/pull/135),
+[#136](https://github.com/nand2mario/z486_MiSTer/pull/136)) and not part of 20261211, so
+in these three places the fork still differs from the stock core.
 
-**Room on the chip.** The block that retunes the pixel clock's PLL was Intel's full
-reconfiguration core, 1,240 logic cells; it is now the cut-down copy of that core which the
-MiSTer framework itself uses for the HDMI clock, about 220, with the same clock rates
-measured on the hardware in every mode. The core fills 93 % of the FPGA instead of 98. Two
-parts of the stock build are left out all the same: upstream's new hardware debugger
-(`z486-dbg`; the stock core has it, and if you need it in the fork, open an issue) and the
-framework's composite and S-Video encoder (`vga_mode=svideo` or `cvbs`), which was never
-usable with this core as shipped.
+What you will notice: programs run faster, and `Border`, `FM mode` or `CPU Speed` want
+setting once more if you had changed them. Nothing moves on the screen: the modes, the
+raster and the picture's place are release 18's, on the analog port, over direct video and
+through the scaler. The TV output and the Gravis UltraSound are as before.
 
-What you will notice: on a CRT, text and the 640-dot modes sit about 3 mm further right
-than with release 17, mode 13h and the EGA and CGA 320x200 games twice that, and those
-games now line up with the DOS prompt; the monitor's horizontal position may want one
-touch. A scaler on the analog port or behind an HDMI-to-VGA adapter needs its crop set once
-more, since every picture moved; the FAQ has what a RetroTINK needed here. The picture
-through the HDMI scaler does not move, and neither does the TV output. Nothing in the
-settings resets. The boot ROMs are upstream's as before, those of its 20261207 release.
-
-Issue #2 (colours dropping out in 320-pixel EGA and CGA games on some VGA monitors) is
-confirmed cured by its reporter with release 17.
+In the launch test, 42 games against release 18's run of the same list, 41 ended as they
+did there. The 42nd, Apache, stopped with a page fault after its title picture, and the
+test itself was the cause: the game keeps a swap file of about 1.5 MB, each launch run
+resets the machine while the game is at its menu, and the file's clusters stay behind on
+the disk image, lost. The fourth such run found the image full. Release 18, the stock core
+and ao486 stop in the same way on that image; with the lost clusters freed the game reaches
+its menu on all of them and on this release. The FAQ's entry on what is known not to work
+has what a player should know.
 
 What the earlier releases changed is in [CHANGELOG.md](CHANGELOG.md).
 
@@ -134,8 +120,9 @@ The rbf of the current release is attached to the [Releases page](../../releases
 each release changed is in [CHANGELOG.md](CHANGELOG.md); the rbf files of every build
 made along the way, with a description of each, are in [`builds/`](builds/BUILDS.md).
 Branch `db` carries nothing but the MiSTer Downloader's database of the fork and its ini
-file. Nothing here has been submitted upstream. The upstream README, as it is in the
-version this fork is built on, follows at the end of this file after the thanks.
+file. Three fixes have gone upstream as pull requests (the FAQ's last entry); the video
+output itself has not been submitted. The upstream README, as it is in the version this
+fork is built on, follows at the end of this file after the thanks.
 
 ## FAQ
 
@@ -331,32 +318,38 @@ beyond them shows on the stock core as well:
 - Beneath a Steel Sky wanted `RAM Size` at 16 MB up to release 17 and ended in a fault
   otherwise. In release 18's launch test it played its intro, where release 17 had stopped
   with "Heap is corrupted" on the same set-up. It has not been played further.
-- Apache page-faulted at startup on every z486 up to 20261025, stock included. With release
-  18 it starts. It has not been played further either.
+- Apache page-faulted at startup on every z486 up to 20261025, stock included; since
+  release 18 it reaches its menu. It has not been played further. One thing about it holds
+  on every core, ao486 included: the game keeps a swap file of about 1.5 MB, and a reset or
+  a change of core while it runs leaves that file's clusters lost on the disk image, because
+  DOS never gets to close it. The 0MHz collection's image has about 5 MB free, room for
+  three such losses. After that the game shows its title picture and stops with "ILLEGAL
+  ADDRESS HAS CAUSED A PAGE FAULT". Leave the game through its own menu; what brings a full
+  image back is freeing the lost clusters, the job of DOS's `CHKDSK /F`, which the image
+  does not carry.
 
 When a program misbehaves, `CPU Pipeline: Compatible` on the OSD's Hardware page is the
-first thing to try; the page also has switches for the L1 cache and the x87. The CPU of
-z486 20261207 is new, and upstream expects some instabilities from it: if a program that
-ran on release 17 fails on 18, say so in an issue. On the fork's side: two parts of the
-stock build are left out since release 18, upstream's hardware debugger (`tools/z486-dbg`)
-and the framework's composite and S-Video encoder (`vga_mode=svideo` or `cvbs` in
-MiSTer.ini, which needs a 15 kHz raster and an entry for the core in `yc.txt`, and never
-had one for this core); RGB, component video and the TV output are as before. The Gravis
-UltraSound has fixed resources and has not been tried together with an SVGA game (see its
-entry).
+first thing to try; the page also has switches for the L1 cache and the x87. The CPU's
+pipeline is new once more in z486 20261211, and so are its second-level cache and its queue
+for video writes: if a program that ran on release 18 fails on 19, say so in an issue. On
+the fork's side: two parts of the stock build are left out since release 18, upstream's
+hardware debugger (`tools/z486-dbg`) and the framework's composite and S-Video encoder
+(`vga_mode=svideo` or `cvbs` in MiSTer.ini, which needs a 15 kHz raster and an entry for
+the core in `yc.txt`, and never had one for this core); RGB, component video and the TV
+output are as before. The Gravis UltraSound has fixed resources and has not been tried
+together with an SVGA game (see its entry).
 
 **Which z486 is this built on?**
-Release 18 is built on z486 20261207 (nand2mario main `4d1d27b`: the release and the one
-commit after it, a fix in the real-time clock), upstream's current release on the day of
-ours. A change to the OPL port timing that upstream merged on that same day is not in it.
-From upstream come, among much else, the CPU of 20261207 with its
-micro-op pipeline and branch prediction, the x87 with real transcendentals, the shared
-folder with DOS through MISTERFS, CPU speeds down to 3 MHz-equivalent for speed-sensitive
-software and the game fixes of every version up to that one; the upstream README at the
-end describes the core itself. Its hardware debugger is the one part of 20261207 the fork
-leaves out. The fork changes the video path and adds the sound card; the CPU is
-upstream's, unchanged. Which upstream version each release was built on, and what came
-with it, is in [CHANGELOG.md](CHANGELOG.md).
+Release 19 is built on z486 20261211 (nand2mario main `26631b2`), upstream's current
+release and the head of its main branch on the day of ours.
+From upstream come, among much else, the CPU with its micro-op pipeline, its branch
+prediction and, since 20261211, six stages and a second-level cache, the x87 with real
+transcendentals, the shared folder with DOS through MISTERFS, CPU speeds down to 3
+MHz-equivalent for speed-sensitive software and the game fixes of every version up to that
+one; the upstream README at the end describes the core itself. Its hardware debugger is the
+one part the fork leaves out. The fork changes the video path and adds the sound card; the
+CPU is upstream's, unchanged. Which upstream version each release was built on, and what
+came with it, is in [CHANGELOG.md](CHANGELOG.md).
 
 **How is it tested?**
 Every release binary is tried on real hardware before it goes out: a VGA CRT on the
@@ -415,7 +408,11 @@ too comes with what the fork inherits, and upstream is the place for it
 thread linked in the upstream README below); one that only the fork shows is ours.
 
 **Will this go into z486 or ao486?**
-Maybe. This started as an experiment and we are happy with the result, but more
+Three fixes have gone out. In December 2026 the first picture dot of 800x600, three
+register corrections in the VGA block and the Audio Boost fix were offered as pull
+requests: ao486 merged them (MiSTer-devel/ao486_MiSTer #257, #258 and #259), at z486 they
+are open (nand2mario/z486_MiSTer #134, #135 and #136). The native video output itself:
+maybe. This started as an experiment and we are happy with the result, but more
 testing by more people is needed first. Do not wait for pull requests: the code is
 here under the same terms as the files it lives in (the ao486 BSD licence for the
 video code, Apache 2.0 for the z486 CPU), so if you want it somewhere, take it
@@ -513,7 +510,9 @@ Four more places lean on the framework without changing it:
   reconfiguration core, which always writes output counter 5. After an update, or after a
   change to `rtl/pll_video.v`, the fit report must still show the PLL's output counter at
   `PLLOUTPUTCOUNTER_..._Y5`, and the clock rates must be measured on the hardware again
-  ([docs/DOT_CLOCK.md](docs/DOT_CLOCK.md), "Lessons").
+  ([docs/DOT_CLOCK.md](docs/DOT_CLOCK.md), "Lessons"). The fitter's seed moves it too:
+  seeds 13 and 14 put it at Y7 in the sweep of release 18 and again in that of release 19,
+  so every seed that is picked for a build gets the same check.
 - `z486_mister.sdc` constrains the dot clock for its fastest rate. It is read after
   `sys/sys_top.sdc`, whose derived clock for that PLL is its power-up 14 MHz.
 - `z486_mister.qsf` sets the framework's own switch `MISTER_DISABLE_YC`, which leaves the

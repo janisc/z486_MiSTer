@@ -114,6 +114,9 @@ the PLL is one of the free fractional PLLs. Releases 14 to 17 carried the full r
 IP instead, about 1,200 ALMs, and sat at 98 % (see "Lessons"). The HDMI PLL's setup slack is
 marginal and seed-dependent (between -0.8 and +0.6 ns over the fourteen seeds of release 18's
 sweep), so a seed sweep precedes any release; clk_sys timing is the usual z486 figure.
+Release 19, on z486 20261211 with its larger CPU, fills 98 % again (41,028 ALMs) without the
+dot clock's parts having grown, and there the HDMI PLL's slack was above zero for two of
+seventeen seeds only.
 
 ## Diagnostics
 
@@ -140,7 +143,13 @@ Two read-only ports exist for checking the state from DOS (for instance with DEB
   A simulation that is register-identical proves nothing about a primitive the tools patch
   after synthesis: the bench must tell the reference IP "counter 5". And after a framework
   update or a change to `pll_video`, the fit report must still show the output counter at Y5,
-  and the clock rates must be measured on the card again.
+  and the clock rates must be measured on the card again. The fitter's seed is a third way to
+  lose it: seeds 13 and 14 put the counter at Y7 (the same PLL, another regional clock) in the
+  sweep of release 18 and again in that of release 19, and a build like that would keep its
+  power-up dot clock in every mode. A location assignment for the counter holds it at Y5, but
+  every seed then fits differently, and the three seeds built that way on 2026-12-12 came out
+  slower on the CPU clock than without it; the releases are built without the assignment and
+  the fit report is read for the seed that is picked.
 - **Never pin the video PLL.** With `CLK_VIDEO` on the dot clock the video PLL is the HDMI
   transmitter's clock source, and only the PLL at X89_Y1 reaches that clock driver.
 - **Gray codes must be registers.** Gray pointers computed by logic from the binary counters and

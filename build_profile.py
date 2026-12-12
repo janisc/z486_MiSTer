@@ -93,7 +93,7 @@ PROFILES: dict[str, Profile] = {
             ("ROUTER_TIMING_OPTIMIZATION_LEVEL", "MAXIMUM"),
             ("ROUTER_CLOCKING_TOPOLOGY_ANALYSIS", "ON"),
             ("FITTER_AGGRESSIVE_ROUTABILITY_OPTIMIZATION", "ALWAYS"),
-            ("SEED", "11"),
+            ("SEED", "2"),
         ),
     ),
 }

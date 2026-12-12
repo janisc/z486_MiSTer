@@ -41,7 +41,7 @@ set_global_assignment -name REMOVE_REDUNDANT_LOGIC_CELLS ON
 set_global_assignment -name ROUTER_TIMING_OPTIMIZATION_LEVEL MAXIMUM
 set_global_assignment -name ROUTER_CLOCKING_TOPOLOGY_ANALYSIS ON
 set_global_assignment -name FITTER_AGGRESSIVE_ROUTABILITY_OPTIMIZATION ALWAYS
-set_global_assignment -name SEED 11
+set_global_assignment -name SEED 2
 # END build_profile.py settings
 set_global_assignment -name VERILOG_MACRO "Z486_QUARTUS_M10K_UCODE=1"
 set_global_assignment -name VERILOG_MACRO "Z486_ALTERA_ALU=1"

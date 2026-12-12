@@ -7,9 +7,106 @@ Releases are tagged `z486nv_<date>`. From 9b on the binaries are attached to the
 [Releases page](../../releases); all of them are in [`builds/`](builds/BUILDS.md),
 where the table at the top says which folder holds which release.
 
-The entries of releases 14 to 18 are the README's own, from the time each was the
+The entries of releases 14 to 19 are the README's own, from the time each was the
 current release. Those of releases 1 to 13 are short summaries of the rows in
 `builds/BUILDS.md`, with what the README said about them at the time.
+
+## Release 19, `z486nv_20261211` (2026-12-11, published 2026-12-12)
+
+Built on z486 20261211: upstream's new CPU under the fork's video and sound. The fork's own
+parts are release 18's.
+
+**A faster CPU again, from upstream.** z486 20261211 completes the redesign that 20261207
+began. The CPU has a six-stage pipeline, a 32 KB second-level cache behind the first-level
+ones and a queue for writes to the video memory, and the x87 multiplies, divides and
+converts on the FPGA's DSP blocks. Upstream's figures at 85 MHz against 20261207: Quake
++23 %, 3DBench +17 %, PC Player Bench +11 %, Doom +10 %; Norton SysInfo is 6 % lower.
+Upstream's fixes come along: Command & Conquer (task-gate faults under DOS/4GW), FastDoom
+with `-vsync`, Windows 95 stability, a hang when `SYSCTL` changed the CPU speed under DOS,
+ISA-like timing on the FM ports, and Windows NT 4.0 boots, in upstream's words "initial
+support; expect some instability". NT was not tried on the fork.
+
+**Three settings go back to their defaults, once.** Upstream moved `Border`, `FM mode` and
+`CPU Speed` to the places where ao486 keeps them in a settings file, so that a file written
+for ao486, as the 0MHz collection ships them, means the same here. A choice you had saved
+for one of the three is not seen any more: `Border` is `No`, `FM mode` is `OPL3` and
+`CPU Speed` is `Full` until you set it again in the OSD and save. The same holds for the
+settings file of a single game (a launcher with its own `setname`). Everything else stays
+as saved, the fork's own options included.
+
+**The boot ROM.** Upstream's release brings a new `boot0.rom` and asks for it with Windows
+NT 4.0. The fork ships no ROMs: take `boot0.rom` and `boot1.rom` from upstream's 20261211
+release, as for the stock core. The release was tested with the new one. A test build of
+the evening before, from the same source, ran the launch test with the old one too, with
+the same results.
+
+**The chip is full again.** The new CPU is larger: the core fills 98 % of the FPGA, where
+release 18 had come down to 93 %. So the two parts of the stock build that release 18 left
+out stay out: upstream's hardware debugger (`z486-dbg`; the stock core has it, and if you
+need it in the fork, open an issue) and the framework's composite and S-Video encoder
+(`vga_mode=svideo` or `cvbs`), which was never usable with this core as shipped.
+
+**The fork's part is small this time.** The Gravis UltraSound's wait line is carried over
+into upstream's rewritten I/O adapter, and a bench holds it there (`tests/tb_iobus_wait.sv`).
+The audio mix's DC blocker takes its 48 kHz tick from a register, as in the version of that
+fix which ao486 merged. The VGA block, the pixel clock and both outputs are release 18's.
+
+**Three of release 18's fixes are in ao486 now.** The first picture dot of 800x600, the
+three register corrections in the VGA block and the Audio Boost fix went out as pull
+requests after release 18. ao486 merged all three
+([#257](https://github.com/MiSTer-devel/ao486_MiSTer/pull/257),
+[#258](https://github.com/MiSTer-devel/ao486_MiSTer/pull/258),
+[#259](https://github.com/MiSTer-devel/ao486_MiSTer/pull/259)). At z486 they are open
+([#134](https://github.com/nand2mario/z486_MiSTer/pull/134),
+[#135](https://github.com/nand2mario/z486_MiSTer/pull/135),
+[#136](https://github.com/nand2mario/z486_MiSTer/pull/136)) and not part of 20261211, so
+in these three places the fork still differs from the stock core.
+
+What you will notice: programs run faster, and `Border`, `FM mode` or `CPU Speed` want
+setting once more if you had changed them. Nothing moves on the screen: the modes, the
+raster and the picture's place are release 18's, on the analog port, over direct video and
+through the scaler. The TV output and the Gravis UltraSound are as before.
+
+In the launch test, 42 games against release 18's run of the same list, 41 ended as they
+did there. The 42nd, Apache, stopped with a page fault after its title picture, and the
+test itself was the cause: the game's DOS extender keeps a swap file of about 1.5 MB, each
+launch run resets the machine while the game is at its menu, DOS never closes the file,
+and its clusters stay behind on the disk image, lost. The runs for release 18 and for this
+release's test build left three such chains; the fourth run found the image full, and
+without its swap file the game reads back a page that was never written. Release 18's
+binary, the stock core of 20261211 and ao486 stop with the same text and the same register
+values on that image; with the lost clusters freed in a copy the game reaches its menu on
+all of them and on the release binary. The stock core's hardware debugger showed where the
+page went wrong.
+
+How it was checked: in simulation, the fork's benches on the merged source: the picture window
+of each mode (`tb_vga_porch`), the five VGA corrections of release 18 (`tb_vga_fixes`), what a
+direct-video device receives (`tb_dv_sink`), the PLL's reconfiguration (`tb_dot_pll_cfg`), the
+audio mix (`tb_audio_mix`), the Gravis UltraSound (`tb_gus`) and the new bench for its wait
+line in the I/O adapter (`tb_iobus_wait`). On the release binary, with upstream's new
+`boot0.rom`: the frame rate timed in every clock family, to see that the pixel clock runs at
+its rate (70.6, 60.2, 54.6, 60.2 and 59.5 Hz in 13h, 12h, 103h, 105h and 112h); the fork's DOS
+test programs in one batch of 21 runs without a mismatch (the VGA corner cases, the banked
+video memory, the Gravis UltraSound's memory, DMA and read-back tests alone and with a VBE
+mode running, and the register dumps of six VBE modes, the same as release 18's byte for
+byte); the launch test over 42 games, each with a camera shot of the VGA CRT and its end
+screen compared with release 18's, every shot a whole and steady picture; and Second Reality
+from its first screen to the end scroller twice, with the Sound Blaster Pro and with the
+Gravis UltraSound, the second listened to as well. Apache on the repaired copy of its image
+was started twice on the release binary: once it reached its menu, once its intro froze at
+the publisher's logo, which the two starts on the stock core did not do. One freeze, not
+seen again and not explained. Then, still on the release binary, over direct video through
+an HDMI-to-VGA adapter to the same CRT: the raster read back from the hardware in fourteen
+modes, equal to release 18's table in every figure; the test frame photographed on the CRT
+in 320x200, in 640x480 with 8, 16 and 24 bit, in 800x600 and in 1024x768, complete at all
+four edges each time; and twelve of the 42 games started with a camera shot each, all as on
+the analog port. On the test build of the evening before
+(the same source, another fitter seed): screenshots of mode 13h and of five VBE modes
+(640x480 in 8, 16 and 24 bit, 800x600, 1024x768 in 16 bit) equal to release 18's pixel for
+pixel; the launch test twice, with the old and with the new `boot0.rom`, 42 of 42 as on
+release 18 both times; the 21 runs, and the same 21 on release 18's binary as a control. Not
+looked at with this release: a scaler behind the analog port or the adapter, and the 15 kHz
+TV output on a TV; Windows NT 4.0 was not tried.
 
 ## Release 18, `z486nv_20261209` (2026-12-09)
 

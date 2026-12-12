@@ -1,0 +1,2 @@
+14cef6640b8bb07aa49f2dd0c088056fb8454a32
+exp/upstream-20261211 (production profile, fitter seed 2 of the eighteen-seed sweep of 2026-12-11/12, three processors): release 18 + upstream z486 20261211 (main 26631b2), the fork's io_wait hold in upstream's new I/O adapter and the DC block's 48 kHz enable as a register = release 19 (z486nv_20261211)
