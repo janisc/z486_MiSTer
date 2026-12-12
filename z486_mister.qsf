@@ -57,6 +57,11 @@ set_global_assignment -name VERILOG_MACRO "MISTER_NEAREST_ONLY=1"
 # with upstream 20261207 the design is at the device's limit even without the hardware debugger. A 31 kHz
 # raster cannot use that encoder, and MiSTer has no colour-carrier settings for this core's 15 kHz TV raster.
 set_global_assignment -name VERILOG_MACRO "MISTER_DISABLE_YC=1"
+# The dot-clock PLL's output counter is pinned to the position the reconfiguration core writes: the cut-down
+# core (sys/pll_cfg/pll_cfg_hdmi.v, used by src/soc/dot_pll_cfg.v) addresses one physical counter, the one at
+# Y5, where the fitter also puts the HDMI PLL's. Left to itself the fitter chose Y7 for the dot clock with
+# fitter seeds 13 and 14 (sweeps of 2026-12-08 and 2026-12-12): such a build could not change its dot clock.
+set_location_assignment PLLOUTPUTCOUNTER_X89_Y5_N1 -to "emu:emu|pll_video:pll_video|altera_pll:altera_pll_i|altera_cyclonev_pll:cyclonev_pll|counter[0].output_counter"
 
 source sys/sys.tcl
 set_global_assignment -name FAMILY "Cyclone V"
