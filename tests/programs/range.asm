@@ -36,6 +36,8 @@
 ; On MiSTer's analog port the DAC decides how many of the 8 bits arrive (6 on an 18-bit board), but nothing is cut.
 ;
 ; nasm -f bin range.asm -o RANGE.COM
+;
+; Copyright (c) 2026, z486_MiSTer native VGA fork. BSD 2-Clause licence: see LICENSE.txt in this folder.
 
         cpu     386
         org     100h

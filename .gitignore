@@ -41,3 +41,5 @@ IDEAS.local.md
 /c5_pin_model_dump.txt
 /z486_mister_assignment_defaults.qdf
 /build_*.log
+# output of tests/programs/build.py
+/tests/programs/build/

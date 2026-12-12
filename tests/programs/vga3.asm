@@ -22,6 +22,8 @@
 ;   VGA3 B      batch: no questions; the font screens stay up for three seconds each and are not
 ;               judged. The report goes through DOS, so "VGA3 B > RESULT.TXT" keeps it.
 ; ERRORLEVEL = number of failed tests (0 to 3), 255 without a VGA.
+;
+; Copyright (c) 2026, z486_MiSTer native VGA fork. BSD 2-Clause licence: see LICENSE.txt in this folder.
         bits 16
         cpu 8086
         org 100h
