@@ -98,13 +98,24 @@ direct-video ini, equal to release 18's table in every figure; and the scaler's 
 header read from the memory, which shows three buffers in use where release 19's binary
 shows one.
 
-On an HDMI display: the owner looked at the Video processing filters on the first build of
-this change (the same source without the pinned counter, another fitter seed) and found
-them working.
+On the HDMI output, through a capture card: a test picture of 640x480 with rulers of single
+columns, which the scaler enlarges by 2.25 to 1440x1080, captured once with no filter and
+once with `Interpolation (Soft)`. On the release binary the two frames differ: without the
+filter the ruler's columns are 2, 2, 3 and 2 pixels wide, with it they are even and their
+edges interpolated. On release 19's binary the two frames are identical, with the uneven
+columns both times. With `Scale` at `V-Integer` the picture is 1280x960 in the 1920x1080
+frame and every column 2 pixels wide. The owner had looked at the filters on an HDMI display
+with the first build of this change (the same source without the pinned counter, another
+fitter seed) and found them working.
 
-Not done on the release binary when this was written: the launch test over the game list,
-Second Reality, and the look at the HDMI picture; a 15 kHz TV and a scaler were not
-connected.
+The launch test over 41 games, each with a camera shot of the VGA CRT on the analog port
+and its end screen compared with release 19's: all 41 end in the same kind of screen and
+the same picture size. Of the sixteen that hold still in both runs, twelve are the same
+frame and four differ by less than one part in 255. Every CRT shot is a whole and steady
+picture.
+
+Not done: Second Reality, and a look at the HDMI picture in motion; a 15 kHz TV and a
+scaler were not connected.
 
 ### Release 19, `z486nv_20261211`
 
