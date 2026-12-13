@@ -91,7 +91,21 @@ the HDMI pins. For a VGA monitor on the DAC add `composite_sync=0`. If the same
 ini serves other cores, `forced_scandoubler=1` keeps them at 31 kHz too; this core
 ignores it, its raster is never below 31 kHz.
 
+### A scaler with a direct-video input
+
+A scaler that takes MiSTer's direct video digitally, a RetroTINK 4K for one, is set up like
+the DAC: `direct_video=1`. It receives the raster pixel for pixel, and the framework tells
+it the picture's size and place, as on every core. None was at hand here. A user runs the
+fork on a RetroTINK 4K ([issue 3](https://github.com/janisc/z486_MiSTer/issues/3)): the
+picture is there, and the scaler's automatic crop starts three dots late, so the left edge
+wants a crop set by hand. The picture sits in the signal where the core says it does,
+measured three ways; why the crop differs is open.
+
 ## A scaler on the analog port or behind an HDMI-to-VGA adapter
+
+For MiSTer this is no set-up of its own: the scaler takes the place of the monitor on the
+analog port or behind the DAC, and the settings are that port's. What follows is what a
+RetroTINK 6X needed on its own side.
 
 The signal is a VGA card's, with every mode on the VESA and IBM position since release 18,
 so the scaler's PC presets apply. Three things from a RetroTINK 6X tried here. Its presets
