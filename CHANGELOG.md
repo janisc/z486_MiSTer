@@ -7,10 +7,30 @@ Releases are tagged `z486nv_<date>`. From 9b on the binaries are attached to the
 [Releases page](../../releases); all of them are in [`builds/`](builds/BUILDS.md),
 where the table at the top says which folder holds which release.
 
-The entries of releases 17 to 19 are lists. Their full accounts are in the documents under
+The entries from release 17 on are lists. Their full accounts are in the documents under
 [docs/](docs/README.md), which each entry names. Those of releases 14 to 16 are the README's
 own text from the time each was the current release, and those of releases 1 to 13 are short
 summaries of the rows in `builds/BUILDS.md`, with what the README said about them at the time.
+
+## Release 20, `z486nv_20261213` (2026-12-13)
+
+Built on z486 20261211, as release 19. The HDMI output's turn.
+
+- **The HDMI scaler's filters work (issue #6):** the filters of the Video processing menu
+  had no effect on this core, and a picture scaled by anything but a whole number had uneven
+  pixels. The fork had kept a build switch that leaves every filter but nearest neighbour
+  out of the framework's scaler; upstream dropped that switch in 20261006, and it is gone
+  here too.
+- **The scaler buffers three frames,** as on other cores. With the switch it ran on one.
+- **Everything else is release 19's:** the analog output, direct video, the TV output, the
+  Gravis UltraSound and the CPU. Nothing in the settings resets, and the boot ROMs are the
+  same.
+- **The documentation is reorganised:** the README is for users and a third as long; how
+  things work and how each release is tested are in [docs/](docs/README.md).
+
+More: for developers, the pixel clock's output counter is now held in its place by the
+project file ([docs/DOT_CLOCK.md](docs/DOT_CLOCK.md), "Lessons"). How the release was
+checked is in [docs/TESTING.md](docs/TESTING.md#release-20-z486nv_20261213).
 
 ## Release 19, `z486nv_20261211` (2026-12-11, published 2026-12-12)
 

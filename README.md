@@ -19,7 +19,7 @@ Then find your display:
 |---|---|---|---|
 | **VGA monitor** on the analog port | `composite_sync=0` | nothing to set | What a VGA card shows: 31.5 kHz lines, 70 Hz in the 400-line DOS modes, 60 Hz in 640x480, one monitor adjustment for every DOS mode. Any VGA monitor will do. Not shown: 1280x1024, the 16-colour modes at 1024x768 and above, 800x600 in 24 bit. |
 | **15 kHz TV or arcade monitor** on the analog port | `composite_sync=1` if the set wants its sync on one line, as SCART sets do | Audio & Video: `Analog output` to `TV 15kHz`, then the TV options below | 320x200 and 320x240 games as true 240p. Text and the 640-wide modes lose every other row, or flicker when interlaced. 800x600 and above turn the screen dark green until the program leaves the mode. |
-| **HDMI display** | nothing; `vsync_adjust=0` or `1` if the display refuses 70 Hz | nothing to set | The scaler's picture, as on every core, at the same time as the analog port. The filters of the Video processing menu do nothing on this core; an integer `Scale` gives even pixels ([issue 6](https://github.com/janisc/z486_MiSTer/issues/6)). |
+| **HDMI display** | nothing; `vsync_adjust=0` or `1` if the display refuses 70 Hz | nothing to set | The scaler's picture, as on every core, at the same time as the analog port. The filters of the Video processing menu work as on other cores since release 20. |
 | **DAC on the HDMI connector** (direct video) | `direct_video=1`, and `composite_sync=0` for a VGA monitor behind it | nothing to set | The same raster as on the analog port, with exact pixel timing. `forced_scandoubler=1`, if the ini has it for other cores, is ignored: this raster is never below 31 kHz. |
 | **Scaler** (RetroTINK, OSSC) on the analog port or behind a DAC | as for the port it is on | nothing to set | A VGA card's signal with every mode on the standard position, so the scaler's PC presets apply. A RetroTINK 6X wanted one auto crop per mode, saved in its profile. |
 
@@ -34,17 +34,16 @@ The TV options appear in the menu while `Analog output` is `TV 15kHz`:
 
 [docs/DISPLAYS.md](docs/DISPLAYS.md) has the reasons and the details for each display.
 
-## What is new in release 19
+## What is new in release 20
 
-- Built on z486 20261211: upstream's six-stage CPU with a second-level cache. Upstream's
-  figures against 20261207: Quake +23 %, 3DBench +17 %, PC Player Bench +11 %, Doom +10 %,
-  Norton SysInfo 6 % lower.
-- Upstream's fixes come along: Command & Conquer, FastDoom with `-vsync`, Windows 95
-  stability, and Windows NT 4.0 boots (not tried on the fork).
-- `Border`, `FM mode` and `CPU Speed` go back to their defaults once. Set them again in the
-  OSD and save.
-- Take `boot0.rom` and `boot1.rom` from upstream's 20261211 release.
-- Nothing moves on the screen: the fork's video and sound are release 18's.
+- **The HDMI scaler's filters work.** The filters of the Video processing menu had no effect
+  on this core, and a picture scaled by anything but a whole number had uneven pixels
+  ([issue 6](https://github.com/janisc/z486_MiSTer/issues/6)). The fork now builds the
+  framework's full scaler, as the stock core does.
+- Everything else is release 19's: the analog output, direct video, the TV output, the
+  Gravis UltraSound and the CPU of z486 20261211. Nothing in the settings resets.
+- This README is shorter and written for users. How things work and how each release is
+  tested moved to [docs/](docs/README.md).
 
 Every release is in [CHANGELOG.md](CHANGELOG.md).
 
@@ -115,9 +114,6 @@ Limits that belong to one display are in the table at the top. The others:
   (`z486-dbg`) and the composite and S-Video encoder (`vga_mode=svideo` or `cvbs`).
 - **UniVBE's own 640x350 and 640x400 15-bit modes** do not reach a CRT, and its 35 Hz modes
   do not reach a TV. The BIOS's 15-bit modes are fine.
-- **Games:** Aladdin stops with an XMS allocation error, as on the stock core. Leave Apache
-  through its own menu: a reset while it runs loses space on its disk image.
-  [docs/TESTING.md](docs/TESTING.md) has what else the tests turned up.
 - **When a program misbehaves,** try `CPU Pipeline: Compatible` on the OSD's Hardware page
   first.
 
@@ -140,7 +136,7 @@ thread linked in the upstream README below); one that only the fork shows is our
 
 ## The project
 
-**Built on.** Release 19 is built on z486 20261211 (nand2mario main `26631b2`). The CPU is upstream's,
+**Built on.** Release 20 is built on z486 20261211 (nand2mario main `26631b2`). The CPU is upstream's,
 unchanged; the fork changes the video path and adds the sound card. Which upstream version
 each release was built on is in [CHANGELOG.md](CHANGELOG.md).
 

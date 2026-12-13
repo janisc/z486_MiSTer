@@ -7,7 +7,7 @@ each release. If a game misbehaves for you, this is where to see whether it was 
 
 Every release binary is tried on real hardware before it goes out: a VGA CRT on the
 analog port and an HDMI display, and for the changes that touch them a 15 kHz TV, an
-HDMI-to-VGA adapter on direct video and a scaler behind it. Around that there are five
+HDMI-to-VGA adapter on direct video and a scaler behind it. Around that there are six
 kinds of checks:
 
 - The fork's own DOS test programs: register and mode dumps, retrace counters, edge
@@ -33,6 +33,10 @@ kinds of checks:
   picture, the size, the pixel repetition) with a table, and another times a fixed number
   of frames in each clock family to see that the pixel clock really runs at its rate.
   Neither needs a display.
+- A look at the scaled HDMI picture, since release 20: one of the Video processing filters
+  on and off at a scale that is not a whole number, and one integer `Scale` setting. The
+  earlier releases were checked on the analog port and over direct video only, and a
+  scaler without its filters went unnoticed until a user reported it (issue 6).
 
 Run by hand on the CRT at one release or another: DOS text modes, Doom, Commander Keen
 1 and 2 (EGA), SimCity 2000 and Panzer General (640x480x256), Steel Panthers, Indiana
