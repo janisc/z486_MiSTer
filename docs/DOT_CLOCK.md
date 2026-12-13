@@ -159,10 +159,10 @@ Two read-only ports exist for checking the state from DOS (for instance with DEB
   sweep of release 18 and again in that of release 19, and a build like that would keep its
   power-up dot clock in every mode. A location assignment for the counter holds it at Y5.
   Every seed then fits differently, and the three seeds built that way on 2026-12-12 came out
-  slower on the CPU clock than the same seeds without it. A sweep of nine seeds with the
-  assignment, for release 20, came out in the same range as release 19's sweep without it
-  (-4.50 to -5.02 ns against -4.52 to -5.52), and since release 20 the project file carries
-  the assignment. The fit report's line is still worth a look for the seed that is picked.
+  slower on the CPU clock than the same seeds without it. The sweep for release 20, sixteen
+  seeds with the assignment, came out in about the same range as release 19's sweep without it
+  (-4.50 to -5.72 ns against -4.52 to -5.52), with the counter at Y5 in every seed, and since
+  release 20 the project file carries the assignment. The fit report's line is still worth a look for the seed that is picked.
 - **Never pin the video PLL.** With `CLK_VIDEO` on the dot clock the video PLL is the HDMI
   transmitter's clock source, and only the PLL at X89_Y1 reaches that clock driver.
 - **Gray codes must be registers.** Gray pointers computed by logic from the binary counters and
