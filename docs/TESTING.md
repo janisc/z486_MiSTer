@@ -46,7 +46,7 @@ welcome.
 
 ## What the tests have turned up in games
 
-The video limits of the fork are in the entry above. What the tests have turned up
+The video limits of the fork are in [DISPLAYS.md](DISPLAYS.md). What the tests have turned up
 beyond them shows on the stock core as well:
 
 - Aladdin stops with an XMS allocation error, the same on the stock core.
@@ -72,7 +72,7 @@ hardware debugger (`tools/z486-dbg`) and the framework's composite and S-Video e
 (`vga_mode=svideo` or `cvbs` in MiSTer.ini, which needs a 15 kHz raster and an entry for
 the core in `yc.txt`, and never had one for this core); RGB, component video and the TV
 output are as before. The Gravis UltraSound has fixed resources and has not been tried
-together with an SVGA game (see its entry).
+together with an SVGA game (see [GUS.md](GUS.md)).
 
 ## Test records
 

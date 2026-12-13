@@ -74,6 +74,6 @@ What you will notice: on a CRT, text and the 640-dot modes sit about 3 mm furthe
 than with release 17, mode 13h and the EGA and CGA 320x200 games twice that, and those
 games now line up with the DOS prompt; the monitor's horizontal position may want one
 touch. A scaler on the analog port or behind an HDMI-to-VGA adapter needs its crop set once
-more, since every picture moved; the README's FAQ has what a RetroTINK needed. The picture
+more, since every picture moved; [DISPLAYS.md](DISPLAYS.md) has what a RetroTINK needed. The picture
 through the HDMI scaler does not move, and neither does the TV output. Nothing in the
 settings resets. The boot ROMs are upstream's as before, those of its 20261207 release.

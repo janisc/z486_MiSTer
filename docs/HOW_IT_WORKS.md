@@ -17,7 +17,7 @@ core's VGA BIOS really sets, checked for each mode by `tests/tb_vga_porch.sv`. T
 24bpp) are fetched from the DDR3 framebuffer line by line and shown the same way,
 so the port never hands over to the scaler. The only OSD switch is `Analog
 output`, which chooses the raster the port carries; the HDMI output is always the
-scaler, and the exceptions in the FAQ are MiSTer.ini settings handled by the
+scaler, and the exceptions in [DISPLAYS.md](DISPLAYS.md) are MiSTer.ini settings handled by the
 framework. The `Border` option shows or hides the overscan border on both outputs (the framework
 blanks the analog picture with the same signal the scaler crops to).
 

@@ -15,3 +15,7 @@ have the rest.
 | [../tests/programs/README.md](../tests/programs/README.md) | The DOS test programs: what each one shows |
 | [../builds/BUILDS.md](../builds/BUILDS.md) | The lab notebook: every build with its commit, timing and test notes |
 | [../CHANGELOG.md](../CHANGELOG.md) | What each release changed |
+
+Branches: `native-vga` carries the fork and `main` tracks upstream. `db` holds nothing but the
+MiSTer Downloader's database of the fork and its ini file. Experiments live on `exp/*`
+branches; the pixel clock's development history is `exp/dot-clock-master`.
