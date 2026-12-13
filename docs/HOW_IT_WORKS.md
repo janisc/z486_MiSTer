@@ -116,12 +116,14 @@ Four more places lean on the framework without changing it:
   change to `rtl/pll_video.v`, the fit report must still show the PLL's output counter at
   `PLLOUTPUTCOUNTER_..._Y5`, and the clock rates must be measured on the hardware again
   ([docs/DOT_CLOCK.md](DOT_CLOCK.md), "Lessons"). The fitter's seed moves it too:
-  seeds 13 and 14 put it at Y7 in the sweep of release 18 and again in that of release 19,
-  so every seed that is picked for a build gets the same check.
+  seeds 13 and 14 put it at Y7 in the sweep of release 18 and again in that of release 19.
+  Since release 20 a location assignment in `z486_mister.qsf` holds the counter there.
 - `z486_mister.sdc` constrains the dot clock for its fastest rate. It is read after
   `sys/sys_top.sdc`, whose derived clock for that PLL is its power-up 14 MHz.
 - `z486_mister.qsf` sets the framework's own switch `MISTER_DISABLE_YC`, which leaves the
-  composite and S-Video encoder out.
+  composite and S-Video encoder out. Up to release 19 it also set `MISTER_NEAREST_ONLY`,
+  with which `sys_top.v` builds the scaler with nearest neighbour only and a single frame
+  buffer: the filters of the Video processing menu did nothing (issue 6).
 - `tests/dv_sink_prep.py` cuts the direct-video stage, `sync_fix` and `csync` out of
   `sys_top.v` to build its bench, and stops with a message when a piece is not where it was:
   a framework update that moves them shows up there first.

@@ -157,10 +157,12 @@ Two read-only ports exist for checking the state from DOS (for instance with DEB
   and the clock rates must be measured on the card again. The fitter's seed is a third way to
   lose it: seeds 13 and 14 put the counter at Y7 (the same PLL, another regional clock) in the
   sweep of release 18 and again in that of release 19, and a build like that would keep its
-  power-up dot clock in every mode. A location assignment for the counter holds it at Y5, but
-  every seed then fits differently, and the three seeds built that way on 2026-12-12 came out
-  slower on the CPU clock than without it; the releases are built without the assignment and
-  the fit report is read for the seed that is picked.
+  power-up dot clock in every mode. A location assignment for the counter holds it at Y5.
+  Every seed then fits differently, and the three seeds built that way on 2026-12-12 came out
+  slower on the CPU clock than the same seeds without it. A sweep of nine seeds with the
+  assignment, for release 20, came out in the same range as release 19's sweep without it
+  (-4.50 to -5.02 ns against -4.52 to -5.52), and since release 20 the project file carries
+  the assignment. The fit report's line is still worth a look for the seed that is picked.
 - **Never pin the video PLL.** With `CLK_VIDEO` on the dot clock the video PLL is the HDMI
   transmitter's clock source, and only the PLL at X89_Y1 reaches that clock driver.
 - **Gray codes must be registers.** Gray pointers computed by logic from the binary counters and

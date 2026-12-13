@@ -83,6 +83,29 @@ together with an SVGA game (see [GUS.md](GUS.md)).
 Newest first. The records of the releases before 17 are in the
 [changelog](../CHANGELOG.md), each under its release.
 
+### Release 20, `z486nv_20261213`
+
+The change is two lines of the project file, and no source file that the simulation benches
+cover differs from release 19's, so the benches were not run again.
+
+On the release binary, without a display: the frame rate timed in every clock family, to see
+that the pixel clock runs at its rate with the counter pinned (69.4, 59.8, 54.1, 61.4 and
+59.0 Hz in 13h, 12h, 103h, 105h and 112h); the fork's DOS test programs in one batch of 21
+runs without a mismatch, 17 outputs the same as release 19's byte for byte and the four runs
+of the Gravis UltraSound with a VBE mode differing only in their throughput counters, as
+between any two runs; the raster read back from the hardware in fourteen modes under a
+direct-video ini, equal to release 18's table in every figure; and the scaler's frame
+header read from the memory, which shows three buffers in use where release 19's binary
+shows one.
+
+On an HDMI display: the owner looked at the Video processing filters on the first build of
+this change (the same source without the pinned counter, another fitter seed) and found
+them working.
+
+Not done on the release binary when this was written: the launch test over the game list,
+Second Reality, and the look at the HDMI picture; a 15 kHz TV and a scaler were not
+connected.
+
 ### Release 19, `z486nv_20261211`
 
 In the launch test, 42 games against release 18's run of the same list, 41 ended as they

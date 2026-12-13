@@ -1,0 +1,2 @@
+480f4cbe29c4387970d724904ef25aaa39a6ad88
+exp/full-scaler (production profile, fitter seed 5 of the sweep of 2026-12-13, three processors): release 19 with MISTER_NEAREST_ONLY=1 taken out of the project file (the framework's full HDMI scaler, issue 6) and the dot-clock PLL's output counter held at PLLOUTPUTCOUNTER_X89_Y5_N1 by a location assignment = release 20 (z486nv_20261213). No RTL file differs from release 19's.
