@@ -1,7 +1,24 @@
 # Gravis UltraSound on z486: how it is hosted
 
 A technical note for anyone who wants the same in another z486 tree, the stock core included.
-The user-facing side is in the README FAQ.
+The user's side comes first; the README has the short form.
+
+## Using it
+
+Yes, as an experiment, since release 11, and off by default. Switch `Gravis
+UltraSound` to `On` on the OSD's Audio & Video page and the card is there at the
+usual place: port 240h, IRQ 7, DMA 7, 1 MB of sample memory, so
+`SET ULTRASND=240,7,7,7,7` in AUTOEXEC.BAT. The Sound Blaster stays at 220h, IRQ 5,
+DMA 1 and 5, so one disk can serve both. The card is xolod79's GF1 model from the GUS
+branch of ao486_MiSTer, unchanged; what is new is where its memory lives, in the HPS
+DDR3, because the SDRAM is z486's main memory ([docs/GUS.md](GUS.md) explains
+how, and how to do the same in the stock core). Gravis's own software (ULTRINIT, the
+patch set for MIDI, the players) is not included; the old-software archives carry it,
+and the Future Crew demo disk of the 0MHz collection comes with a set. The resources
+are fixed: a program that insists on another IRQ, another DMA channel or an 8-bit DMA
+channel should be pointed at the Sound Blaster instead. Not tried yet: a game that
+uses an SVGA mode and the GUS at the same time; the fork's own test program for that
+combination is clean.
 
 ## Credit
 

@@ -105,6 +105,17 @@ divider meanwhile, then the enable slaves to the PLL again and the FIFO re-centr
 transmitter and the scaler see a new clock at each switch, as they do on cores that switch their
 video PLL on the fly.
 
+## Release 18: the smaller reconfiguration core
+
+The block that retunes the pixel clock's PLL was Intel's full
+reconfiguration core, 1,240 logic cells; it is now the cut-down copy of that core which the
+MiSTer framework itself uses for the HDMI clock, about 220, with the same clock rates
+measured on the hardware in every mode. The core fills 93 % of the FPGA instead of 98. Two
+parts of the stock build are left out all the same: upstream's new hardware debugger
+(`z486-dbg`; the stock core has it, and if you need it in the fork, open an issue) and the
+framework's composite and S-Video encoder (`vga_mode=svideo` or `cvbs`), which was never
+usable with this core as shipped.
+
 ## Cost
 
 Measured on release 18 (fitter seed 11): 39,118 ALMs, 93 % of the device. The dot clock's own

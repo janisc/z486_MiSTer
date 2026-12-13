@@ -1,0 +1,153 @@
+# How the fork is tested
+
+What is done before a release, what the tests have turned up in games, and the record of
+each release. If a game misbehaves for you, this is where to see whether it was ever tried.
+
+## The kinds of checks
+
+Every release binary is tried on real hardware before it goes out: a VGA CRT on the
+analog port and an HDMI display, and for the changes that touch them a 15 kHz TV, an
+HDMI-to-VGA adapter on direct video and a scaler behind it. Around that there are five
+kinds of checks:
+
+- The fork's own DOS test programs: register and mode dumps, retrace counters, edge
+  blocks and a pixel ruler that are measured column by column on a capture in every
+  mode class, VRAM banking, a resident INT 10h logger, memory and DMA read-back tests
+  for the Gravis UltraSound. They and the debug floppy are described in
+  [`builds/BUILDS.md`](../builds/BUILDS.md).
+- SciTech's VBETEST in every colour depth, including 16-page 320x200 hi-colour page
+  flipping, as the regression suite for the SVGA framebuffer modes.
+- An automatic boot check: a script loads launcher after launcher from a 349-title
+  collection and takes screenshots until the picture holds still. Since release 17 it
+  also photographs the CRT for every title and compares each end screen with the
+  previous release's. A release gets a part of the collection, a few dozen titles, not
+  all of it.
+- Simulation where the right answer is a number: `tests/tb_vga_porch.sv` holds the sync
+  width, the gaps and the picture window of each mode, with the register values the VGA
+  BIOS really leaves behind, against the timing tables; `tests/tb_dv_sink` puts the VGA
+  block, the core's output stage and the framework's direct-video stage in a row and checks
+  what an HDMI device receives against what MiSTer tells it. A camera then measures the
+  picture's place on the CRT.
+- A read-back from the hardware, since release 18: a script sets fourteen modes and
+  compares what the MiSTer framework itself measures (the distance from each sync to the
+  picture, the size, the pixel repetition) with a table, and another times a fixed number
+  of frames in each clock family to see that the pixel clock really runs at its rate.
+  Neither needs a display.
+
+Run by hand on the CRT at one release or another: DOS text modes, Doom, Commander Keen
+1 and 2 (EGA), SimCity 2000 and Panzer General (640x480x256), Steel Panthers, Indiana
+Jones Desktop Adventures under Windows 3.1 (640x480 hi-colour), Scorched Earth 1.5 at
+1024x768, Descent, Lemmings, Full Throttle, Day of the Tentacle, Alone in the Dark 1 and
+2, BattleTech, Crusader: No Regret, Beneath a Steel Sky, and the demos Copper (per-line
+raster tricks), Legend, Demoded and Second Reality, the last three with the Gravis
+UltraSound as well. What each release was checked with is in
+[CHANGELOG.md](../CHANGELOG.md). No release is run through every game, so reports are
+welcome.
+
+## What the tests have turned up in games
+
+The video limits of the fork are in the entry above. What the tests have turned up
+beyond them shows on the stock core as well:
+
+- Aladdin stops with an XMS allocation error, the same on the stock core.
+- Beneath a Steel Sky wanted `RAM Size` at 16 MB up to release 17 and ended in a fault
+  otherwise. In release 18's launch test it played its intro, where release 17 had stopped
+  with "Heap is corrupted" on the same set-up. It has not been played further.
+- Apache page-faulted at startup on every z486 up to 20261025, stock included; since
+  release 18 it reaches its menu. It has not been played further. One thing about it holds
+  on every core, ao486 included: the game keeps a swap file of about 1.5 MB, and a reset or
+  a change of core while it runs leaves that file's clusters lost on the disk image, because
+  DOS never gets to close it. The 0MHz collection's image has about 5 MB free, room for
+  three such losses. After that the game shows its title picture and stops with "ILLEGAL
+  ADDRESS HAS CAUSED A PAGE FAULT". Leave the game through its own menu; what brings a full
+  image back is freeing the lost clusters, the job of DOS's `CHKDSK /F`, which the image
+  does not carry.
+
+When a program misbehaves, `CPU Pipeline: Compatible` on the OSD's Hardware page is the
+first thing to try; the page also has switches for the L1 cache and the x87. The CPU's
+pipeline is new once more in z486 20261211, and so are its second-level cache and its queue
+for video writes: if a program that ran on release 18 fails on 19, say so in an issue. On
+the fork's side: two parts of the stock build are left out since release 18, upstream's
+hardware debugger (`tools/z486-dbg`) and the framework's composite and S-Video encoder
+(`vga_mode=svideo` or `cvbs` in MiSTer.ini, which needs a 15 kHz raster and an entry for
+the core in `yc.txt`, and never had one for this core); RGB, component video and the TV
+output are as before. The Gravis UltraSound has fixed resources and has not been tried
+together with an SVGA game (see its entry).
+
+## Test records
+
+Newest first. The records of the releases before 17 are in the
+[changelog](../CHANGELOG.md), each under its release.
+
+### Release 19, `z486nv_20261211`
+
+In the launch test, 42 games against release 18's run of the same list, 41 ended as they
+did there. The 42nd, Apache, stopped with a page fault after its title picture, and the
+test itself was the cause: the game's DOS extender keeps a swap file of about 1.5 MB, each
+launch run resets the machine while the game is at its menu, DOS never closes the file,
+and its clusters stay behind on the disk image, lost. The runs for release 18 and for this
+release's test build left three such chains; the fourth run found the image full, and
+without its swap file the game reads back a page that was never written. Release 18's
+binary, the stock core of 20261211 and ao486 stop with the same text and the same register
+values on that image; with the lost clusters freed in a copy the game reaches its menu on
+all of them and on the release binary. The stock core's hardware debugger showed where the
+page went wrong.
+
+How it was checked: in simulation, the fork's benches on the merged source: the picture window
+of each mode (`tb_vga_porch`), the five VGA corrections of release 18 (`tb_vga_fixes`), what a
+direct-video device receives (`tb_dv_sink`), the PLL's reconfiguration (`tb_dot_pll_cfg`), the
+audio mix (`tb_audio_mix`), the Gravis UltraSound (`tb_gus`) and the new bench for its wait
+line in the I/O adapter (`tb_iobus_wait`). On the release binary, with upstream's new
+`boot0.rom`: the frame rate timed in every clock family, to see that the pixel clock runs at
+its rate (70.6, 60.2, 54.6, 60.2 and 59.5 Hz in 13h, 12h, 103h, 105h and 112h); the fork's DOS
+test programs in one batch of 21 runs without a mismatch (the VGA corner cases, the banked
+video memory, the Gravis UltraSound's memory, DMA and read-back tests alone and with a VBE
+mode running, and the register dumps of six VBE modes, the same as release 18's byte for
+byte); the launch test over 42 games, each with a camera shot of the VGA CRT and its end
+screen compared with release 18's, every shot a whole and steady picture; and Second Reality
+from its first screen to the end scroller twice, with the Sound Blaster Pro and with the
+Gravis UltraSound, the second listened to as well. Apache on the repaired copy of its image
+was started twice on the release binary: once it reached its menu, once its intro froze at
+the publisher's logo, which the two starts on the stock core did not do. One freeze, not
+seen again and not explained. Then, still on the release binary, over direct video through
+an HDMI-to-VGA adapter to the same CRT: the raster read back from the hardware in fourteen
+modes, equal to release 18's table in every figure; the test frame photographed on the CRT
+in 320x200, in 640x480 with 8, 16 and 24 bit, in 800x600 and in 1024x768, complete at all
+four edges each time; and twelve of the 42 games started with a camera shot each, all as on
+the analog port. On the test build of the evening before
+(the same source, another fitter seed): screenshots of mode 13h and of five VBE modes
+(640x480 in 8, 16 and 24 bit, 800x600, 1024x768 in 16 bit) equal to release 18's pixel for
+pixel; the launch test twice, with the old and with the new `boot0.rom`, 42 of 42 as on
+release 18 both times; the 21 runs, and the same 21 on release 18's binary as a control. Not
+looked at with this release: a scaler behind the analog port or the adapter, and the 15 kHz
+TV output on a TV; Windows NT 4.0 was not tried.
+
+### Release 18, `z486nv_20261209`
+
+How it was checked: in simulation, with a self-checking bench for each change: the picture window
+of each mode with the register values the BIOS leaves behind (`tb_vga_porch`, 16 cases), the
+five VGA corrections (`tb_vga_fixes`), what a direct-video device receives against what MiSTer
+tells it, with 800x600's blanking and vertical timing among the cases (`tb_dv_sink`), the
+PLL's reconfiguration against Intel's full core (`tb_dot_pll_cfg`) and the audio mix
+(`tb_audio_mix`). On the release binary: the raster read back from the hardware in fourteen
+modes and compared with a table; the frame rate timed in every clock family, to see that the
+pixel clock runs at its rate; the test frame with its ruler lines complete at all four edges
+in 800x600 and in the 24-bit mode, on a VGA CRT on the analog port and behind an HDMI-to-VGA
+adapter with a RetroTINK 6X; the VGA corner-case program and the Gravis UltraSound's read-back
+test clean; and the launch test over 42 games, each with a camera shot of the CRT and its end
+screen compared with release 17's: 40 the same kind of screen, two better (Apache, Beneath a
+Steel Sky), none worse. On the test build of the evening before, the same frame in 320x200,
+320x240, 640x400, 640x480 and 1024x768 on both displays. Not on this binary: Audio Boost was
+measured on the test build of 2026-11-24, which has the same audio code; the 15 kHz TV output
+was not looked at on a TV; and no scaler that reads MiSTer's direct-video metadata was at hand.
+
+### Release 17, `z486nv_20261118`
+
+How it was checked: by a self-checking simulation of each BIOS mode, and on the
+release binary by comparing HDMI screenshots with release 16 pixel for pixel in every
+mode class, by measuring the picture's place on a VGA CRT with a camera, and by the
+automatic boot check over 28 titles, each with a camera shot of the CRT and its end
+screen compared with release 16's (all 42 on the first build of the fix). The fault of
+issue #2 itself does not show on the test monitor. The database was tried with
+Downloader 2.4 against a scratch folder: a first install, an update that replaces the
+core, and both again under a user's own download filter.
