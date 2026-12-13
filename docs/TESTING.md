@@ -13,7 +13,8 @@ kinds of checks:
 - The fork's own DOS test programs: register and mode dumps, retrace counters, edge
   blocks and a pixel ruler that are measured column by column on a capture in every
   mode class, VRAM banking, a resident INT 10h logger, memory and DMA read-back tests
-  for the Gravis UltraSound. They and the debug floppy are described in
+  for the Gravis UltraSound. Most of them are in
+  [`tests/programs`](../tests/programs/README.md); the debug floppy is described in
   [`builds/BUILDS.md`](../builds/BUILDS.md).
 - SciTech's VBETEST in every colour depth, including 16-page 320x200 hi-colour page
   flipping, as the regression suite for the SVGA framebuffer modes.

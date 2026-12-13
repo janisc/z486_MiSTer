@@ -44,6 +44,9 @@ The TV options appear in the menu while `Analog output` is `TV 15kHz`:
   Gravis UltraSound and the CPU of z486 20261211. Nothing in the settings resets.
 - This README is shorter and written for users. How things work and how each release is
   tested moved to [docs/](docs/README.md).
+- The fork's DOS test programs are in the repository: 26 small programs for checking a VGA,
+  a scaler or a Gravis UltraSound, most of which run on any PC
+  ([tests/programs](tests/programs/README.md)).
 
 Every release is in [CHANGELOG.md](CHANGELOG.md).
 

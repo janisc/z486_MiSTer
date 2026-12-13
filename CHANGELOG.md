@@ -27,6 +27,9 @@ Built on z486 20261211, as release 19. The HDMI output's turn.
   same.
 - **The documentation is reorganised:** the README is for users and a third as long; how
   things work and how each release is tested are in [docs/](docs/README.md).
+- **The DOS test programs are in the repository:** 26 small programs that were used to
+  check the video output and the Gravis UltraSound, with their sources and a build script.
+  Most run on any PC with a VGA ([tests/programs](tests/programs/README.md)).
 
 More: for developers, the pixel clock's output counter is now held in its place by the
 project file ([docs/DOT_CLOCK.md](docs/DOT_CLOCK.md), "Lessons"). How the release was
