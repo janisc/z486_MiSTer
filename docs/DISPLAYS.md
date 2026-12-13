@@ -95,7 +95,8 @@ ignores it, its raster is never below 31 kHz.
 
 A scaler that takes MiSTer's direct video digitally, a RetroTINK 4K for one, is set up like
 the DAC: `direct_video=1`. It receives the raster pixel for pixel, and the framework tells
-it the picture's size and place, as on every core. None was at hand here. A user runs the
+it the picture's size and place, as on every core. I do not have such a scaler, so reports,
+measurements and any help are welcome. A user runs the
 fork on a RetroTINK 4K ([issue 3](https://github.com/janisc/z486_MiSTer/issues/3)): the
 picture is there, and the scaler's automatic crop starts three dots late, so the left edge
 wants a crop set by hand. The picture sits in the signal where the core says it does,
