@@ -6,6 +6,7 @@
 //   python3 gus_sim_prep.py ../src/soc/sound/gus/gf1.v /tmp/gf1_sim.v
 //   iverilog -g2012 -o /tmp/gus.vvp tb_gus.sv ../src/soc/sound/gus/gus.sv ../src/soc/sound/gus/gus_ddr.sv /tmp/gf1_sim.v
 //   vvp /tmp/gus.vvp
+// At the SoC clock: add -P tb_gus.CLK_RATE=45000000 to the iverilog line.
 `timescale 1ns/1ps
 
 // behavioural stand-in for the altsyncram of gus_spram.v: registered address, unregistered
@@ -29,9 +30,9 @@ module spram #(parameter addr_width = 8, parameter data_width = 8)
 	assign q = mem[a_r];
 endmodule
 
-module tb_gus;
-
-localparam CLK_RATE = 85_000_000;
+module tb_gus #(
+	parameter CLK_RATE = 85_000_000   // 45_000_000: the GUS on clk_soc since z486 20261222 (iverilog -P tb_gus.CLK_RATE=...)
+);
 localparam real CLK_PERIOD = 1000000000.0 / CLK_RATE;   // ns
 
 reg clk = 0;
