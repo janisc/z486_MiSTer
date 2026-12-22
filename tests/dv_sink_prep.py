@@ -43,6 +43,13 @@ def cut(text, first, last, what, include_last=True):
 top = read("z486_mister.sv")
 core_out = cut(top, "// ao486 runs the raw VGA stream through the MiSTer helper blocks",
                "assign VGA_DISABLE   = 1'b0;", "the output stage in z486_mister.sv")
+# the raster's clock (the VGA block's clk_vga = clk_sys in the fork): the bench runs at it, and the output
+# stage names it since z486 20261222 (the strobe gate)
+m = re.search(r"^localparam CLOCK_RATE_HZ = ([0-9_]+);", top, re.M)
+if not m:
+    sys.exit("dv_sink_prep: z486_mister.sv: CLOCK_RATE_HZ not found")
+clock_rate = int(m.group(1).replace("_", ""))
+core_out = f"localparam CLOCK_RATE_HZ = {clock_rate};   // from z486_mister.sv\n" + core_out
 
 # ---- the framework's pieces
 sys_top = read("sys/sys_top.v")
@@ -68,7 +75,7 @@ vga_part = porch[a + len("module tb_vga_porch;"):c + len("endtask")]
 clock_line = "    always #5 clk_sys = ~clk_sys;\n"
 if clock_line not in vga_part:
     sys.exit("dv_sink_prep: tests/tb_vga_porch.sv: the clock line was not found")
-vga_part = vga_part.replace(clock_line, "    always #5.882 clk_sys = ~clk_sys;           // 85 MHz, the core's clock\n")
+vga_part = vga_part.replace(clock_line, f"    always #{500.0 / (clock_rate / 1e6):.3f} clk_sys = ~clk_sys;           // {clock_rate / 1e6:g} MHz, the raster's clock\n")
 
 template = io.open(os.path.join(here, "tb_dv_sink.tpl.sv"), encoding="utf-8").read().replace("\r\n", "\n")
 for key, text in (("//@@CORE_OUT@@", core_out), ("//@@SYNC_FIX@@", sync_fix), ("//@@CSYNC@@", csync),
@@ -76,6 +83,10 @@ for key, text in (("//@@CORE_OUT@@", core_out), ("//@@SYNC_FIX@@", sync_fix), ("
     if key not in template:
         sys.exit(f"dv_sink_prep: the template has no {key}")
     template = template.replace(key, text)
+rate_line = "        clock_rate_vga = 28'd85_000_000;\n"
+if rate_line not in template:
+    sys.exit("dv_sink_prep: the template's clock_rate_vga line was not found")
+template = template.replace(rate_line, f"        clock_rate_vga = 28'd{clock_rate};\n")
 
 os.makedirs(out_dir, exist_ok=True)
 dst = os.path.join(out_dir, "tb_dv_sink.sv")

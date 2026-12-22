@@ -11,7 +11,7 @@
 // (de_v), width and height. Those numbers are measured in the FPGA by video_calc (hps_io.sv) on
 // the raster behind the framework's scanlines stage, on the first picture line of a frame.
 //
-// This bench puts the pieces in a row as the build does: the VGA block on the 85 MHz clock slaved
+// This bench puts the pieces in a row as the build does: the VGA block on the raster clock slaved
 // to a dot clock, the core's output stage (z486_mister.sv: video_cleaner, gamma, the dot-clock
 // FIFO), and the framework's path to the HDMI pins (sys_top.v: sync polarity, scanlines, OSD,
 // composite sync, the direct-video stage) with video_calc beside it. A receiver at the end takes

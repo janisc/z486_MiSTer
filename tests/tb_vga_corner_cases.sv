@@ -28,6 +28,7 @@ module tb_vga_corner_cases;
     wire [10:0] scanline_width, scanline_height; wire [31:0] scanline_native_frames; wire scanline_done;
 
     always #5 clk_sys = ~clk_sys;
+    `include "tb_vga_fork_ports.vh"    // the native-VGA fork's extra ports
     vga dut (.*);
 
     task automatic outp(input [11:0] port, input [7:0] d);
