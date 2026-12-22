@@ -34,19 +34,19 @@ The TV options appear in the menu while `Analog output` is `TV 15kHz`:
 
 [docs/DISPLAYS.md](docs/DISPLAYS.md) has the reasons and the details for each display.
 
-## What is new in release 20
+## What is new in release 21
 
-- **The HDMI scaler's filters work.** The filters of the Video processing menu had no effect
-  on this core, and a picture scaled by anything but a whole number had uneven pixels
-  ([issue 6](https://github.com/janisc/z486_MiSTer/issues/6)). The fork now builds the
-  framework's full scaler, as the stock core does.
-- Everything else is release 19's: the analog output, direct video, the TV output, the
-  Gravis UltraSound and the CPU of z486 20261211. Nothing in the settings resets.
-- This README is shorter and written for users. How things work and how each release is
-  tested moved to [docs/](docs/README.md).
-- The fork's DOS test programs are in the repository: 26 small programs for checking a VGA,
-  a scaler or a Gravis UltraSound, most of which run on any PC
-  ([tests/programs](tests/programs/README.md)).
+- **A much faster CPU, from upstream z486 20261222:** the CPU runs at 90 MHz and the rest of
+  the system at 45 MHz, the caches doubled to 16 KB each, the x87 is pipelined and a larger
+  branch predictor came in. Upstream's figures against 20261211: Quake +43.6 %, Norton SysInfo
+  +37.6 %, 3DBench +23.2 %, Doom +14.6 %, PC Player Bench +13.5 %.
+- **Upstream's fixes come along:** TopBench's CPU detection, Tyrian's joystick drift, the Sound
+  Blaster detection of the Titus games, the PS/2 mouse and keyboard in Blood.
+- **The fork's VGA corrections and the Audio Boost fix of release 18 are in the stock core
+  now,** as upstream merged them.
+- **The fork's own parts work as before:** every native mode on the analog port and over direct
+  video, the TV output, the Gravis UltraSound. Nothing in the settings resets, and the boot ROMs
+  are those of upstream's 20261211 release, unchanged.
 
 Every release is in [CHANGELOG.md](CHANGELOG.md).
 
@@ -139,7 +139,7 @@ thread linked in the upstream README below); one that only the fork shows is our
 
 ## The project
 
-**Built on.** Release 20 is built on z486 20261211 (nand2mario main `26631b2`). The CPU is upstream's,
+**Built on.** Release 21 is built on z486 20261222 (nand2mario main `9134617`). The CPU is upstream's,
 unchanged; the fork changes the video path and adds the sound card. Which upstream version
 each release was built on is in [CHANGELOG.md](CHANGELOG.md).
 

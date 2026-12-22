@@ -12,6 +12,30 @@ The entries from release 17 on are lists. Their full accounts are in the documen
 own text from the time each was the current release, and those of releases 1 to 13 are short
 summaries of the rows in `builds/BUILDS.md`, with what the README said about them at the time.
 
+## Release 21, `z486nv_<date>` (<date>)
+
+Built on z486 20261222.
+
+- **A much faster CPU, from upstream:** 90 MHz for the CPU and the memory paths, 45 MHz for the
+  rest of the system, as two clocks; 16 KB first-level caches for code and for data; a pipelined
+  x87; a 4K-entry branch predictor; protection checks in block RAM. Upstream's figures against
+  20261211: Quake +43.6 %, Norton SysInfo +37.6 %, 3DBench +23.2 %, Doom +14.6 %, PC Player
+  Bench +13.5 %.
+- **Upstream's fixes:** TopBench's CPU detection (late-486 CPUID), Tyrian's joystick drift
+  (ISA pacing on port 201h), the Sound Blaster detection of the Titus games, the PS/2 port 64h
+  status and keyboard timing (Blood).
+- **Release 18's VGA corrections and the Audio Boost fix are upstream's now:** nand2mario
+  merged our pull requests #134, #135 and #136 on 2026-12-20.
+- **The fork's parts on the new clocks:** the native picture keeps its raster on the 90 MHz
+  clock, where upstream moves its own to 45 MHz, so 1024x768 and the 24-bit mode stay native on
+  the analog port and over direct video. The Gravis UltraSound moves to the 45 MHz side with the
+  other sound devices.
+- **Not changed:** the picture's timing and place on every output, the settings, the boot ROMs.
+
+More: [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md) has the two clocks, [docs/GUS.md](docs/GUS.md)
+the UltraSound on 45 MHz, [docs/DOT_CLOCK.md](docs/DOT_CLOCK.md) the renderer on 90 MHz. How the
+release was checked is in [docs/TESTING.md](docs/TESTING.md).
+
 ## Release 20, `z486nv_20261213` (2026-12-13)
 
 Built on z486 20261211, as release 19. The HDMI output's turn.

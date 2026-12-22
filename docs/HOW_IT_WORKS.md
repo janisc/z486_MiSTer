@@ -24,8 +24,8 @@ blanks the analog picture with the same signal the scaler crops to).
 The raster is timed by a real pixel clock. A reconfigurable PLL
 generates each mode's rate (25.175, 28.322, 32.5, 35.9 and 65 MHz, 75 MHz for 24-bit
 colour, each nudged by a few hundred ppm so that a line is a whole number of cycles
-of both clocks); the renderer keeps the 85 MHz system clock with its pixel enable
-slaved to the PLL's edges, and a small FIFO per raster re-times pixels and syncs
+of both clocks); the renderer keeps the system clock (85 MHz up to release 20, 90 MHz since
+release 21) with its pixel enable slaved to the PLL's edges, and a small FIFO per raster re-times pixels and syncs
 into the pixel-clock domain, so the DAC switches on dot boundaries and the HDMI
 direct-video stream is a standard timing with repetition 1. The PLL is reprogrammed
 at each mode switch by the framework's own cut-down reconfiguration core, the one it
@@ -77,6 +77,24 @@ the slower memory, and the held clock is repaid afterwards, so the pitch stays r
 One consequence of the held clock (an access from the CPU has to wait for the chip's
 memory cycle), the memory port, the cost and the tests are in
 [docs/GUS.md](GUS.md), which also says how to put the same into the stock core.
+
+## Two clocks since release 21
+
+Upstream z486 20261222 splits the system into two clocks from one PLL: the CPU and the memory
+paths on `clk_sys` at 90 MHz, the SoC (I/O bus, keyboard, disks, sound, the timers) on
+`clk_soc` at 45 MHz. Upstream also moves the VGA block's raster to the 45 MHz clock, because its
+SVGA modes go to the scaler and never need a fast raster. The fork's native output renders those
+modes itself, 1024x768 at 65 MHz and the 24-bit mode at 75 MHz, so the fork keeps the raster
+on `clk_sys` (`clk_vga = clk_sys` in `z486_mister.sv`). The VGA block's register side runs on
+`clk_soc` as upstream's: the 2:1 pairing of the same PLL that upstream's own profiles below
+70 MHz use. The line fetcher (`svga_linebuf`) and the TV line store run with the raster.
+
+The Gravis UltraSound moves to `clk_soc` with the other sound devices, since its I/O, DMA and
+interrupt partners are there. Its DDR3 adapter (`gus_ddr.sv`) stays on `clk_sys` beside the port
+it shares with the line fetcher and the CPU's framebuffer path. A bridge in `system.sv` carries
+the memory requests between them in the pattern upstream uses for DMA: a request is sampled once
+per `clk_soc` cycle, the answer is held until `clk_soc` has seen it.
+[GUS.md](GUS.md) has what that does to the chip clock.
 
 ## Corrections to the VGA model (release 18)
 

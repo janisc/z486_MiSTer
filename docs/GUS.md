@@ -178,6 +178,21 @@ with an SVGA mode on screen, but a poke followed at once by a peek failed there 
 2 % of the time with voices playing. So the stock core needs the gate too. It is part of `gus.sv`
 and comes along with the file; it is what makes the wrapper safe behind any memory, however slow.
 
+## Release 21: on the 45 MHz SoC clock
+
+Upstream z486 20261222 runs the SoC, the I/O bus with it, on a 45 MHz clock beside the 90 MHz
+CPU clock. The chip moves there; its DDR3 adapter stays on the 90 MHz clock, with a bridge
+between them (`system.sv`: a request is sampled once per 45 MHz cycle, the answer held until the
+45 MHz side has seen it).
+
+The wrapper delivers the chip clock's transitions with at least two system clocks between them
+above 60 MHz, as before (23.5 ns at 85 MHz), and with one below: at 45 MHz one system clock is
+22.2 ns, the same minimum half-period. With the spacing kept at 45 MHz the chip could catch up
+after a memory wait at only 1.14 times its own rate; without it at 2.28 times, a little more
+than the 2.15 of 85 MHz. `tests/tb_gus.sv` takes the clock rate as a parameter and passes at
+both: at 45 MHz, with the port away 22 % of the time and waits of up to 40 clocks, the chip
+clock keeps 19,756,998 transitions a second against the nominal 19,756,800.
+
 ## Cost and timing (DE10-Nano, Quartus 17.1, 85 MHz)
 
 | | without GUS | with GUS |

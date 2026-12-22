@@ -105,6 +105,17 @@ divider meanwhile, then the enable slaves to the PLL again and the FIFO re-centr
 transmitter and the scaler see a new clock at each switch, as they do on cores that switch their
 video PLL on the fly.
 
+## Release 21: the renderer on 90 MHz
+
+Since release 21 (upstream z486 20261222) the renderer runs on the 90 MHz CPU clock instead of
+85 MHz; the VGA block's register side moved to the 45 MHz SoC clock (see
+[HOW_IT_WORKS.md](HOW_IT_WORKS.md)). The PLL's six families and their rates are unchanged, so the
+video timing on the port is release 20's to the dot. Their nudging was chosen so that a line is
+a whole number of 85 MHz cycles; at 90 MHz it is not, and nothing needs it to be: the enable is
+slaved to the PLL through registered Gray codes, which is exact at any ratio, one entry per dot.
+The direct-video bench and the raster read-back from the hardware give release 20's figures in
+every mode.
+
 ## Release 18: the smaller reconfiguration core
 
 The block that retunes the pixel clock's PLL was Intel's full

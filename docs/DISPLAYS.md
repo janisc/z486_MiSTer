@@ -130,7 +130,7 @@ pixels are exact; before, their widths alternated between one and two clocks of 
 85 MHz, which showed as stair steps on one-pixel lines. The 16-colour
 modes above 64 KB per plane, 1024x768 and 1280x1024, stay at 32.5 MHz (below 30 kHz) and
 also repeat the picture vertically: the legacy VGA memory is four 64 KB planes, as in stock
-and ao486. 800x600 in 24 bit is beyond the analog port at the core's 85 MHz. UniVBE's own
+and ao486. 800x600 in 24 bit is beyond the analog port: its three dots a pixel would need 120 MHz. UniVBE's own
 640x350 and 640x400 15-bit modes program a halved dot clock and run at 15.7 kHz; the BIOS's
 15-bit modes are fine. Everything at 320x200, 640x400, 640x480 and 800x600 in 8, 15 and 16
 bit, and 640x480 in 24 bit, works on both outputs. One VBETEST screen is off by design: its
