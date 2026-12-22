@@ -1314,7 +1314,7 @@ assign ddram_we             = boot_done ? (~lf_owner & (gus_active ? gus_ddram_w
 // Gravis UltraSound: xolod79's GF1 model (ao486 GUS branch). Its megabyte of sample memory lives
 // in the DDR3 behind the port above; the chip clock waits for the memory (see gus.sv).
 generate if (ENABLE_GUS) begin : g_gus
-	wire        gus_mem_req, gus_mem_we, gus_mem_word, gus_mem_ack;
+	wire        gus_mem_we, gus_mem_word, gus_mem_ack;
 	wire [19:0] gus_mem_addr;
 	wire [15:0] gus_mem_wdata, gus_mem_rdata;
 	wire [15:0] gus_audio_l, gus_audio_r;
@@ -1346,7 +1346,6 @@ generate if (ENABLE_GUS) begin : g_gus
 			end
 		end
 	end
-	assign gus_mem_req   = gus_req_soc;
 	assign gus_mem_ack   = SPLIT_SOC_CLK ? gus_ack_hold   : gus_ddr_ack;
 	assign gus_mem_rdata = SPLIT_SOC_CLK ? gus_rdata_hold : gus_ddr_rdata;
 
