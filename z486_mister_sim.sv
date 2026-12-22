@@ -5,6 +5,7 @@
 
 module z486_mister_sim (
 	input         clk_sys,
+	input         clk_soc,
 	input         reset,
 	input         clk_audio,
 
@@ -471,13 +472,14 @@ split_sdram_backend #(
 
 system #(
 	.SYS_FREQ(CLOCK_RATE_HZ),
-	.DCACHE_SET_BITS(7),
+	.SPLIT_SOC_CLK(1'b1),
+	.DCACHE_SET_BITS(8),
 `ifdef Z486_WB_SIM
 	.DCACHE_LINE_WRAP(1'b0), // whole aligned lines
 `else
 	.DCACHE_LINE_WRAP(1'b1), // as z486_mister.sv: the SDRAM backend wraps line reads
 `endif
-	.ICACHE_SET_BITS(7),
+	.ICACHE_SET_BITS(8),
 	.ENABLE_X87(ENABLE_X87),
 	.ENABLE_SHARED_MAILBOX(ENABLE_SHARED_MAILBOX),
 	.ENABLE_CMS(1'b0),
@@ -488,6 +490,8 @@ system #(
 `endif
 ) system_i (
 	.clk_sys             (clk_sys),
+	.clk_soc             (clk_soc),
+	.clk_vga             (clk_sys),
 	.reset               (core_reset),
 	.hps_apply_reset     (status[0]),
 	.software_reset      (software_reset),
@@ -499,6 +503,7 @@ system #(
 	.dot_status          (8'd0),
 	.dot_status2         (8'd0),
 	.dot_dbg             (32'd0),
+	.clock_rate_vga      (CLOCK_RATE_HZ),
 
 	.fdd_request         (fdd_request),
 	.ide0_request        (ide0_request),

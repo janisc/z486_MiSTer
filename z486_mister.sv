@@ -119,15 +119,23 @@ module emu
 	output [31:0] DBG_REG_RDATA
 );
 
-localparam CLOCK_RATE_HZ = 85_000_000;
+localparam CLOCK_RATE_HZ = 90_000_000;
+localparam SOC_CLOCK_RATE_HZ = CLOCK_RATE_HZ / 2;
+// The fork keeps the VGA block's raster side on the CPU clock, where upstream (20261222) moves it to the
+// 45 MHz SoC clock above 70 MHz: the native analog output renders the SVGA framebuffer modes itself, and
+// 1024x768 (65 MHz) and the 24-bit mode (75 MHz) need a raster clock above their dot rates. The block's
+// register side runs on clk_soc as upstream's: clk_sys = 2 x clk_soc from the same PLL, the pairing
+// upstream's own profiles below 70 MHz use. The line fetcher (svga_linebuf) and the TV line store share
+// the raster's clock.
+localparam VGA_CLOCK_RATE_HZ = CLOCK_RATE_HZ;
 `ifdef Z486_DISABLE_HW_DEBUG
 localparam bit ENABLE_HW_DEBUG = 1'b0;
 `else
-localparam bit ENABLE_HW_DEBUG = 1'b1;
+localparam bit ENABLE_HW_DEBUG = 1'b0;
 `endif
-localparam DCACHE_SET_BITS = 7;   // dcache size: 8 = 16KB, 7 = 8KB (4 ways x 16B/line, backed by L2)
+localparam DCACHE_SET_BITS = 8;   // dcache size: 8 = 16KB, 7 = 8KB (4 ways x 16B/line, backed by L2)
 localparam DCACHE_LINE_WRAP = 1'b1; // the SDRAM backend wraps line reads (critical word first)
-localparam ICACHE_SET_BITS = 7;   // icache size: 8 = 16KB, 7 = 8KB (backed by L2)
+localparam ICACHE_SET_BITS = 8;   // icache size: 8 = 16KB, 7 = 8KB (backed by L2)
 localparam ENABLE_X87 = 1'b1;     // Experimental x87 sidecar build
 localparam ENABLE_CMS = 1'b0;     // Save about 1K ALMs; OPL2/3 remains available.
 
@@ -214,11 +222,14 @@ localparam CONF_STR = {
 
 wire        clk_sys;
 wire        clk_sdram;
+wire        clk_soc;
+wire        clk_vga = clk_sys;           // see VGA_CLOCK_RATE_HZ
 wire        pll_locked;
 wire        reset_async = RESET | ~pll_locked;
 wire        core_soft_reset_req;
 wire        reset_req = buttons[1] | status[0];
 reg  [2:0]  reset_sync_r = 3'b111;
+reg  [2:0]  reset_soc_r = 3'b111;
 
 wire [127:0] status;
 // The analog port always carries the core's own VGA raster (31.5 kHz lines, real
@@ -509,6 +520,7 @@ pll pll
 	.rst      (1'b0),
 	.outclk_0 (clk_sys),
 	.outclk_1 (clk_sdram),
+	.outclk_2 (clk_soc),
 	.locked   (pll_locked)
 );
 
@@ -618,15 +630,24 @@ always @(posedge clk_sys or posedge reset_async) begin
 		reset_sync_r <= {reset_sync_r[1:0], 1'b0};
 end
 
+always @(posedge clk_soc or posedge reset_async) begin
+	if (reset_async)
+		reset_soc_r <= 3'b111;
+	else if (reset_req)
+		reset_soc_r <= 3'b111;
+	else
+		reset_soc_r <= {reset_soc_r[1:0], 1'b0};
+end
+
 hps_io #(
 	.CONF_STR(CONF_STR),
 	.CONF_STR_BRAM(0),
-	.PS2DIV(2000),
+	.PS2DIV(1000),
 	.PS2WE(1),
 	.WIDE(1)
 ) hps_io
 (
-	.clk_sys           (clk_sys),
+	.clk_sys           (clk_soc),
 	.HPS_BUS           (HPS_BUS),
 	.joystick_0        (joystick_0),
 	.joystick_1        (joystick_1),
@@ -711,7 +732,7 @@ hps_io #(
 
 hps_ext hps_ext
 (
-    .clk_sys           (clk_sys),
+    .clk_sys           (clk_soc),
     .EXT_BUS           (ext_bus),
 
     .ext_din           (mgmt_din),
@@ -793,11 +814,17 @@ wire [31:0] hw_dbg_fetch_eip;
 wire        dbg_run = !reset_sync_r[2] && !status[0] && !ioctl_download &&
                       core_bios_loaded && !core_soft_reset_req;
 
-z486_cpu_clock_gate u_cpu_clk_gate (
-	.clk_in (clk_sys),
-	.ce     (clk_cpu_ce),
-	.clk_out(clk_cpu)
-);
+generate
+if (ENABLE_HW_DEBUG) begin : gen_cpu_clk_gate
+	z486_cpu_clock_gate u_cpu_clk_gate (
+		.clk_in (clk_sys),
+		.ce     (clk_cpu_ce),
+		.clk_out(clk_cpu)
+	);
+end else begin : gen_cpu_clk_direct
+	assign clk_cpu = clk_sys;
+end
+endgenerate
 
 z486_hw_debug #(
 	.ENABLE_HW_DEBUG(ENABLE_HW_DEBUG),
@@ -918,6 +945,7 @@ split_sdram_backend #(
 
 system #(
 	.SYS_FREQ(CLOCK_RATE_HZ),
+	.SPLIT_SOC_CLK(1'b1),
 	.DCACHE_SET_BITS(DCACHE_SET_BITS),
 	.DCACHE_LINE_WRAP(DCACHE_LINE_WRAP),
 	.ICACHE_SET_BITS(ICACHE_SET_BITS),
@@ -930,6 +958,8 @@ system #(
 	.ENABLE_HW_DEBUG(ENABLE_HW_DEBUG)
 ) core (
 	.clk_sys             (clk_cpu),
+	.clk_soc             (clk_soc),
+	.clk_vga             (clk_vga),
 	.reset               (reset_sync_r[2]),
 	.hps_apply_reset     (status[0]),
 	.software_reset      (core_soft_reset_req),
@@ -941,6 +971,7 @@ system #(
 	.dot_status          ({out_running, dot_cfg_busy, core_dot_slaved, dot_cfg_rate, dotclk_valid, pll_dot_locked}),
 	.dot_status2         (out_resyncs),
 	.dot_dbg             ({rb_c0b, rb_c0a}),
+	.clock_rate_vga      (VGA_CLOCK_RATE_HZ),
 
 	.fdd_request         (core_mgmt_req[7:6]),
 	.ide0_request        (core_mgmt_req[2:0]),
@@ -1201,7 +1232,7 @@ wire [15:0] cdda_r;
 
 cdda #(24576000) cdda_inst
 (
-	.CLK       (clk_sys),
+	.CLK       (clk_soc),
 	.CDDA_REQ  (cdda_req),
 	.CDDA_WR   (cdda_wr),
 	.CDDA_DATA (cdda_dout),
@@ -1302,8 +1333,8 @@ always @(*) begin
 		debug_uart_dequeue = 1'b1;
 end
 
-always @(posedge clk_sys) begin
-	if (reset_sync_r[2]) begin
+always @(posedge clk_soc) begin
+	if (reset_soc_r[2]) begin
 		debug_uart_data <= 8'd0;
 		debug_uart_wr <= 1'b0;
 		debug_uart_fifo_wr <= 8'd0;
@@ -1347,25 +1378,26 @@ end
 
 uart_tx_V2 debug_uart_tx_i
 (
-	.clk                (clk_sys),
+	.clk                (clk_soc),
 	.din                (debug_uart_data),
 	.wr_en              (debug_uart_wr),
 	.tx_busy            (debug_uart_busy),
 	.tx_p               (debug_uart_tx)
 );
-defparam debug_uart_tx_i.clk_freq = CLOCK_RATE_HZ;
+defparam debug_uart_tx_i.clk_freq = SOC_CLOCK_RATE_HZ;
 defparam debug_uart_tx_i.uart_freq = 115200;
 
 // ao486 runs the raw VGA stream through the MiSTer helper blocks before handing
 // it to sys_top. Do the same here instead of feeding raw sync/DE directly.
-wire core_ce_pixel_gated = core_ce_pixel & clk_cpu_ce;
-// The fork's dot strobe gets the same treatment: the renderer sits on the gated CPU clock, the output stage
-// below on the free-running one, so its strobes count only in cycles in which the renderer moves on.
-wire core_dot_ce_gated   = core_dot_ce   & clk_cpu_ce;
+// As upstream: the hardware debugger's clock gate matters only where the raster shares the CPU clock below
+// 70 MHz. The fork leaves the debugger out (Z486_DISABLE_HW_DEBUG), so both strobes pass ungated here.
+wire core_ce_pixel_gated = core_ce_pixel & ((CLOCK_RATE_HZ < 70_000_000) ? clk_cpu_ce : 1'b1);
+// The fork's dot strobe gets the same treatment as the pixel strobe.
+wire core_dot_ce_gated   = core_dot_ce   & ((CLOCK_RATE_HZ < 70_000_000) ? clk_cpu_ce : 1'b1);
 
 video_cleaner video_cleaner
 (
-	.clk_vid            (clk_sys),
+	.clk_vid            (clk_vga),
 	.ce_pix             (core_ce_pixel_gated),
 
 	.R                  (core_r),
@@ -1386,7 +1418,7 @@ video_cleaner video_cleaner
 
 gamma_fast gamma
 (
-	.clk_vid            (clk_sys),
+	.clk_vid            (clk_vga),
 	.ce_pix             (core_ce_pixel_gated),
 
 	.gamma_bus          (gamma_bus),
@@ -1405,7 +1437,7 @@ gamma_fast gamma
 reg  [2:0] ar;
 reg [11:0] arx_i;
 reg [11:0] ary_i;
-always @(posedge clk_sys) begin
+always @(posedge clk_vga) begin
 	ar    <= status[23:22];
 	arx_i <= (!ar) ? 12'd4 : (ar - 1'd1);
 	ary_i <= (!ar) ? 12'd3 : 12'd0;
@@ -1413,7 +1445,7 @@ end
 
 video_freak video_freak
 (
-	.CLK_VIDEO          (clk_sys),
+	.CLK_VIDEO          (clk_vga),
 	.CE_PIXEL           (core_ce_pixel_gated),
 	.VGA_VS             (gamma_vs),
 	.HDMI_WIDTH         (HDMI_WIDTH),
@@ -1580,10 +1612,10 @@ assign FB_BASE        = fb_base;
 assign FB_STRIDE      = fb_stride;
 assign FB_FORCE_BLANK = fb_off;
 `ifdef MISTER_FB_PALETTE
-assign FB_PAL_CLK    = clk_sys;
+assign FB_PAL_CLK    = clk_soc;
 assign FB_PAL_ADDR   = vga_pal_a;
 assign FB_PAL_DOUT   = {vga_pal_d[17:12], vga_pal_d[17:16], vga_pal_d[11:6], vga_pal_d[11:10], vga_pal_d[5:0], vga_pal_d[5:4]};
-assign FB_PAL_WR     = vga_pal_we & clk_cpu_ce;
+assign FB_PAL_WR     = vga_pal_we;
 `endif
 `else
 assign fb_native  = 1'b0;
@@ -1638,7 +1670,7 @@ wire        mt32_mute = mt32_available & mt32_disable;
 mt32pi mt32pi_inst
 (
 	.CLK_AUDIO       (CLK_AUDIO),
-	.CLK_VIDEO       (clk_sys),
+	.CLK_VIDEO       (clk_vga),
 	.CE_PIXEL        (core_ce_pixel_gated),
 	.VGA_VS          (gamma_vs),
 	.VGA_DE          (gamma_de),
@@ -1665,7 +1697,7 @@ mt32pi mt32pi_inst
 reg       mt32_newmode_d = 1'b0;
 reg       mt32_info_req = 1'b0;
 reg [3:0] mt32_info_disp = 4'd0;
-always @(posedge clk_sys) begin
+always @(posedge clk_soc) begin
 	mt32_newmode_d <= mt32_newmode;
 	mt32_info_req <= (mt32_newmode_d ^ mt32_newmode) && (mt32_info == 2'd1);
 
@@ -1685,7 +1717,7 @@ assign info = {4'd0, mt32_info_disp};
 reg [31:0] mt32_lcd_timeout = 32'd0;
 reg        mt32_lcd_update_d = 1'b0;
 reg        mt32_lcd_on = 1'b0;
-always @(posedge clk_sys) begin
+always @(posedge clk_soc) begin
 	mt32_lcd_update_d <= mt32_lcd_update;
 
 	if (mt32_reset) begin
@@ -1702,7 +1734,7 @@ always @(posedge clk_sys) begin
 			if (mt32_lcd_timeout == 0) mt32_lcd_on <= 1'b0;
 			if (mt32_lcd_update_d ^ mt32_lcd_update) begin
 				mt32_lcd_on <= 1'b1;
-				mt32_lcd_timeout <= CLOCK_RATE_HZ * 2;
+				mt32_lcd_timeout <= SOC_CLOCK_RATE_HZ * 2;
 			end
 		end
 	end
@@ -1712,10 +1744,10 @@ wire mt32_lcd = mt32_lcd_on & mt32_lcd_en;
 
 endmodule
 
-// Takes a constant offset out of the mix, as the coupling capacitors of a real sound card do, and saturates to
-// 16 bits. A Sound Blaster DSP holds its last value for ever (Monkey Island leaves it at full scale): inaudible by
-// itself, but it takes the mix's headroom on one side and pushes everything past the knee of Audio Boost, which
-// then attenuates instead of amplifying. First-order high-pass; with a 48 kHz ce the corner is at 48000 / (2 pi 2^11) = 3.7 Hz.
+// Removes a constant offset from the mix, like the coupling capacitors of a real sound card, and saturates to 16 bits.
+// A Sound Blaster DSP holds its last sample: Monkey Island leaves it at full scale. Inaudible by itself, but it takes
+// the headroom on one side and lifts everything above the knee of Audio Boost, which then attenuates.
+// First-order high-pass; with a 48 kHz ce the corner is at 48000 / (2 pi 2^11) = 3.7 Hz.
 module mix_dc_block
 (
 	input             clk,
@@ -1763,7 +1795,7 @@ always @(posedge clk) begin
 	v2  <= (v < comp_x2[15:0]) ? (v * comp_a2) : (((v - comp_x2[15:0])/comp_f2) + comp_b2[15:0]);
 	vs1 <= vs;
 
-	// The curve reaches 32768..32771 at the top of the range: saturate, or the sign flips (a loud crack)
+	// The curve reaches 32768..32771 at the top of the range: saturate, or the sign flips
 	v3  <= (mode ? v2[15] : v1[15]) ? 16'h7FFF : mode ? v2 : v1;
 	vs3 <= vs1;
 

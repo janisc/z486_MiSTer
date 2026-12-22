@@ -42,6 +42,19 @@ $(OBJ_DIR)/Vtb_sysctl_io: tb_sysctl_io.sv ../src/iobus_adapter.sv ../src/soc/sys
 $(OBJ_DIR)/sysctl_probe.img: programs/sysctl_probe.asm | $(OBJ_DIR)
 	nasm -f bin $< -o $@
 
+.PHONY: test-audio-mix
+test-audio-mix: $(OBJ_DIR)/Vtb_audio_mix
+	./$(OBJ_DIR)/Vtb_audio_mix
+
+test: test-audio-mix
+
+$(OBJ_DIR)/audio_mods.sv: ../z486_mister.sv | $(OBJ_DIR)
+	sed -n '/^module mix_dc_block/,/^endmodule/p;/^module acompr/,/^endmodule/p' $< > $@
+
+$(OBJ_DIR)/Vtb_audio_mix: tb_audio_mix.sv $(OBJ_DIR)/audio_mods.sv | $(OBJ_DIR)
+	$(VERILATOR) --binary --timing -Wno-fatal --Mdir $(OBJ_DIR)/audio_mix \
+		--top-module tb_audio_mix $^ -o ../Vtb_audio_mix
+
 test: $(OBJ_DIR)/Vtb_iobus_adapter $(OBJ_DIR)/Vtb_floppy_io $(OBJ_DIR)/Vtb_pit_io $(OBJ_DIR)/Vtb_rtc_ram_size $(OBJ_DIR)/Vtb_sdram_size $(OBJ_DIR)/Vtb_sdram_partial $(OBJ_DIR)/Vtb_main_memory_svga $(OBJ_DIR)/Vtb_vga_fb_dimensions $(OBJ_DIR)/Vtb_vga_ondemand_mode13 $(OBJ_DIR)/Vtb_vga_dword_write $(OBJ_DIR)/Vtb_vga_plane_ram $(OBJ_DIR)/Vtb_mt32pi
 	./$(OBJ_DIR)/Vtb_opl_host_if
 	./$(OBJ_DIR)/Vtb_opl3_sbpro
@@ -100,6 +113,16 @@ $(OBJ_DIR)/Vtb_vga_fb_dimensions: tb_vga_fb_dimensions.sv ../src/soc/vga.v ../sr
 	$(VERILATOR) --binary --timing -Wno-fatal --Mdir $(OBJ_DIR)/vga_fb_dimensions \
 		--top-module tb_vga_fb_dimensions $^ -o ../Vtb_vga_fb_dimensions
 
+.PHONY: test-vga-first-dot
+test-vga-first-dot: $(OBJ_DIR)/Vtb_vga_first_dot
+	./$(OBJ_DIR)/Vtb_vga_first_dot
+
+test: test-vga-first-dot
+
+$(OBJ_DIR)/Vtb_vga_first_dot: tb_vga_first_dot.sv ../src/soc/vga.v ../src/common/dpram.v | $(OBJ_DIR)
+	$(VERILATOR) --binary --timing -Wno-fatal --Mdir $(OBJ_DIR)/vga_first_dot \
+		--top-module tb_vga_first_dot $^ -o ../Vtb_vga_first_dot
+
 $(OBJ_DIR)/Vtb_vga_dword_write: tb_vga_dword_write.sv ../src/soc/vga.v ../src/common/dpram.v | $(OBJ_DIR)
 	$(VERILATOR) --binary --timing -Wno-fatal --Mdir $(OBJ_DIR)/vga_dword_write \
 		--top-module tb_vga_dword_write $^ -o ../Vtb_vga_dword_write
@@ -111,6 +134,36 @@ $(OBJ_DIR)/Vtb_vga_ondemand_mode13: tb_vga_ondemand_mode13.sv ../src/soc/vga.v .
 $(OBJ_DIR)/Vtb_vga_plane_ram: tb_vga_plane_ram.sv ../src/soc/vga.v ../src/common/dpram.v | $(OBJ_DIR)
 	$(VERILATOR) --binary --timing -Wno-fatal --Mdir $(OBJ_DIR)/vga_plane_ram \
 		--top-module tb_vga_plane_ram $^ -o ../Vtb_vga_plane_ram
+
+.PHONY: test-vga-corner-cases
+test-vga-corner-cases: $(OBJ_DIR)/Vtb_vga_corner_cases
+	./$(OBJ_DIR)/Vtb_vga_corner_cases
+
+test: test-vga-corner-cases
+
+.PHONY: test-sound-dsp
+test-sound-dsp: $(OBJ_DIR)/Vtb_sound_dsp
+	./$(OBJ_DIR)/Vtb_sound_dsp
+
+test: test-sound-dsp
+
+$(OBJ_DIR)/Vtb_sound_dsp: tb_sound_dsp.sv ../src/soc/sound/sound_dsp.v | $(OBJ_DIR)
+	$(VERILATOR) --binary --timing -Wno-fatal --Mdir $(OBJ_DIR)/sound_dsp \
+		--top-module tb_sound_dsp $^ -o ../Vtb_sound_dsp
+
+.PHONY: test-ps2
+test-ps2: $(OBJ_DIR)/Vtb_ps2_mouse_kbd
+	./$(OBJ_DIR)/Vtb_ps2_mouse_kbd
+
+test: test-ps2
+
+$(OBJ_DIR)/Vtb_ps2_mouse_kbd: tb_ps2_mouse_kbd.sv ../src/soc/ps2.v ../src/common/simple_fifo.v | $(OBJ_DIR)
+	$(VERILATOR) --binary --timing -Wno-fatal --Mdir $(OBJ_DIR)/ps2_mouse_kbd \
+		--top-module tb_ps2_mouse_kbd $^ -o ../Vtb_ps2_mouse_kbd
+
+$(OBJ_DIR)/Vtb_vga_corner_cases: tb_vga_corner_cases.sv ../src/soc/vga.v ../src/common/dpram.v | $(OBJ_DIR)
+	$(VERILATOR) --binary --timing -Wno-fatal --Mdir $(OBJ_DIR)/vga_corner_cases \
+		--top-module tb_vga_corner_cases $^ -o ../Vtb_vga_corner_cases
 
 $(OBJ_DIR):
 	mkdir -p $@

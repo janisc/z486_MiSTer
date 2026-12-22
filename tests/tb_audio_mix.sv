@@ -3,16 +3,11 @@
 // (Audio Boost).
 //
 // A Sound Blaster DSP holds its last value for ever. Monkey Island leaves it at full scale, which is -4 dB or 20676
-// in the mix: measured on the analog output, Audio Boost then made the music 12 dB (2x) and about 20 dB (4x)
+// in the mix: measured on the analog output, Audio Boost then made the music 13 dB (2x) and about 18 dB (4x)
 // quieter, and the mix clipped 8.7 dB early with the boost off. And acompr wrapped at the top of its range:
 // 41 input values at 4x and 5 at 2x came out with the opposite sign.
 //
-// Run it from this folder (both modules are cut out of the top file):
-//   $ sed -n '/^module mix_dc_block/,/^endmodule/p;/^module acompr/,/^endmodule/p' ../z486_mister.sv > audio_mods.sv
-//   $ iverilog -g2012 -o tb_audio_mix tb_audio_mix.sv audio_mods.sv && vvp tb_audio_mix
-// or with Verilator:
-//   $ verilator --binary --timing -Wno-fatal --Mdir obj_dir/audio_mix --top-module tb_audio_mix \
-//       tb_audio_mix.sv audio_mods.sv -o ../Vtb_audio_mix && ./obj_dir/Vtb_audio_mix
+// make test-audio-mix (both modules are cut out of the top file)
 module tb_audio_mix;
     logic clk = 0;
     always #5 clk = ~clk;

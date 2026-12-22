@@ -70,7 +70,11 @@ reg   [7:0] owed = 0;       // transitions due and not yet delivered
 reg         gf1_clk2 = 0;
 reg         spaced = 0;     // a transition was delivered in the previous cycle
 wire        stall;
-wire        deliver = (owed != 0) & ~stall & ~spaced;
+// Each half of the chip clock lasts at least about 22 ns: two system clocks above 60 MHz (23.5 ns at
+// 85 MHz), one below (22.2 ns at 45 MHz, the SoC clock since z486 20261222). Either way the chip can
+// catch up after a memory wait at more than twice its own rate (2.15x at 85 MHz, 2.28x at 45 MHz).
+localparam bit SPACE = (CLK_RATE > 60_000_000);
+wire        deliver = (owed != 0) & ~stall & ~(SPACE & spaced);
 
 always @(posedge clk) begin
 	acc    <= tick ? acc_sum[27:0] - CLK_RATE[27:0] : acc_sum[27:0];
