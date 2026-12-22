@@ -49,7 +49,14 @@ m = re.search(r"^localparam CLOCK_RATE_HZ = ([0-9_]+);", top, re.M)
 if not m:
     sys.exit("dv_sink_prep: z486_mister.sv: CLOCK_RATE_HZ not found")
 clock_rate = int(m.group(1).replace("_", ""))
-core_out = f"localparam CLOCK_RATE_HZ = {clock_rate};   // from z486_mister.sv\n" + core_out
+# the output stage runs on clk_vga since z486 20261222; the fork defines it as clk_sys (the raster's clock)
+m = re.search(r"^wire\s+clk_vga\s*=\s*(\w+)\s*;", top, re.M)
+if not m:
+    sys.exit("dv_sink_prep: z486_mister.sv: the clk_vga definition was not found")
+if m.group(1) != "clk_sys":
+    sys.exit(f"dv_sink_prep: z486_mister.sv: clk_vga is {m.group(1)}, the bench only has clk_sys: extend it")
+core_out = (f"localparam CLOCK_RATE_HZ = {clock_rate};   // from z486_mister.sv\n"
+            "wire clk_vga = clk_sys;                 // from z486_mister.sv\n") + core_out
 
 # ---- the framework's pieces
 sys_top = read("sys/sys_top.v")

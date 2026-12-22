@@ -63,6 +63,8 @@ module tb_vga_dword_write;
     always #5 clk_sys = ~clk_sys;
     assign clk_vga = clk_sys;
 
+    `include "tb_vga_fork_ports.vh"    // the native-VGA fork's extra ports
+
     vga dut (.*);
 
     function automatic [31:0] plane_word(input integer a);

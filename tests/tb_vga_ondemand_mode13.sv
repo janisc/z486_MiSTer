@@ -60,6 +60,8 @@ module tb_vga_ondemand_mode13;
     always #5 clk_sys = ~clk_sys;
     assign clk_vga = clk_sys;
 
+    `include "tb_vga_fork_ports.vh"    // the native-VGA fork's extra ports
+
     vga #(.ONDEMAND_SCANOUT(1'b1)) dut (.*);
 
     initial begin : test

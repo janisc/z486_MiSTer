@@ -61,6 +61,8 @@ module tb_vga_fb_dimensions;
     always #5 clk_sys = ~clk_sys;
     always #7 clk_vga = ~clk_vga;
 
+    `include "tb_vga_fork_ports.vh"    // the native-VGA fork's extra ports
+
     vga #(.ONDEMAND_SCANOUT(1'b1)) dut (.*);
 
     task automatic check_dimensions;
