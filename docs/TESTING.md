@@ -84,6 +84,40 @@ together with an SVGA game (see [GUS.md](GUS.md)).
 Newest first. The records of the releases before 17 are in the
 [changelog](../CHANGELOG.md), each under its release.
 
+### Release 21, `z486nv_20261223`
+
+Two titles of the launch list stop on this release: Beneath a Steel Sky, both versions, ends at
+start with its DOS extender's report of a general protection fault, and BattleTech: The Crescent
+Hawk's Revenge ends on a black screen. Upstream's stock core of 20261222 does the same: the same
+fault with the same register values, and a black screen. On release 20, whose CPU is upstream's
+of 20261211, both start.
+
+In simulation, on the merged source: the fork's benches for the picture window of each mode
+(`tb_vga_porch`), the VGA corrections of release 18 (`tb_vga_fixes`), what a direct-video device
+receives (`tb_dv_sink`, the same figures as release 20), the PLL's reconfiguration
+(`tb_dot_pll_cfg`), the wait line of the I/O adapter (`tb_iobus_wait`) and the Gravis UltraSound
+at 85 and at 45 MHz (`tb_gus`); and upstream's own benches, among them the memory system with
+the two clocks, the VGA's first dot and its corner cases, the sound DSP and the PS/2 ports. Two
+of upstream's video benches do not build under Verilator 5.052, which rejects a line in the
+benches' own text.
+
+On the release binary, without a display: the frame rate timed in every clock family (70.7,
+59.1, 53.9, 60.2 and 60.4 Hz in 13h, 12h, 103h, 105h and 112h); the fork's DOS test programs in
+one batch of 21 runs without a mismatch, 17 outputs the same as release 20's byte for byte and
+the four runs of the Gravis UltraSound beside a VBE mode at about 60 % of release 20's rounds,
+no errors (see [GUS.md](GUS.md)); the raster read back from the hardware in fourteen modes under
+a direct-video ini, equal to release 18's table in every figure (in a second run; the first
+read the 40-column text mode before the measurement had followed the mode change); the launch
+test over 41 games against release 20's run, 38 ending in the same kind of screen and the same
+picture size and the three above different; Quake's `timedemo demo1`, 15.5 frames a second
+against release 20's 11.0.
+
+On the first build of the same source (another fitter seed): the same 21 runs and raster table,
+the launch test with the same three titles different (and one caught at a scene change), Second Reality with
+the Gravis UltraSound from its first screen to the end scroller, listened to, and the picture
+looked at on the VGA CRT and on an HDMI display. Not looked at with this release: the 15 kHz TV
+output on a TV, a scaler behind the analog port.
+
 ### Release 20, `z486nv_20261213`
 
 The change is two lines of the project file, and no source file that the simulation benches

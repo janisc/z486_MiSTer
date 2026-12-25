@@ -193,6 +193,16 @@ than the 2.15 of 85 MHz. `tests/tb_gus.sv` takes the clock rate as a parameter a
 both: at 45 MHz, with the port away 22 % of the time and waits of up to 40 clocks, the chip
 clock keeps 19,756,998 transitions a second against the nominal 19,756,800.
 
+Port accesses are slower than in release 20. The fork's test program `GUSSVGA` (in
+[`tests/programs`](../tests/programs)) reads the card's memory through its ports for 20 seconds,
+alone or beside a VBE picture whose memory it reads as well. On the release binary it gets
+through 60 % of release 20's rounds with the picture, and 41 % with the card's ports alone, with
+no errors in either; with the voices stopped the figures are the same, so the time goes into
+the port accesses themselves. Every port access crosses the I/O bus, which runs at 45 MHz now
+(upstream's change), and a read of the card's memory also crosses the bridge to the DDR3. Music
+was not affected in what was tried: Second Reality played with the UltraSound from its first
+screen to the end, listened to.
+
 ## Cost and timing (DE10-Nano, Quartus 17.1, 85 MHz)
 
 | | without GUS | with GUS |

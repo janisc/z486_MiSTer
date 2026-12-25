@@ -12,7 +12,7 @@ The entries from release 17 on are lists. Their full accounts are in the documen
 own text from the time each was the current release, and those of releases 1 to 13 are short
 summaries of the rows in `builds/BUILDS.md`, with what the README said about them at the time.
 
-## Release 21, `z486nv_<date>` (<date>)
+## Release 21, `z486nv_20261223` (2026-12-23)
 
 Built on z486 20261222.
 
