@@ -31,7 +31,8 @@ module spram #(parameter addr_width = 8, parameter data_width = 8)
 endmodule
 
 module tb_gus #(
-	parameter CLK_RATE = 85_000_000   // 45_000_000: the GUS on clk_soc since z486 20261222 (iverilog -P tb_gus.CLK_RATE=...)
+	parameter CLK_RATE = 85_000_000,  // 45_000_000: the GUS on clk_soc since z486 20261222 (iverilog -P tb_gus.CLK_RATE=...)
+	parameter CACHE    = 1            // gus_ddr's sample cache: 1 on, 0 only the last word read (release 21)
 );
 localparam real CLK_PERIOD = 1000000000.0 / CLK_RATE;   // ns
 
@@ -146,6 +147,8 @@ wire [15:0] mem_wdata, mem_rdata;
 wire [15:0] audio_l, audio_r;
 wire        irq;
 
+wire [111:0] gdiag;
+wire  [31:0] c_hits, c_misses;
 gus #(.CLK_RATE(CLK_RATE)) dut
 (
 	.clk(clk), .reset(reset), .enable(enable),
@@ -155,7 +158,8 @@ gus #(.CLK_RATE(CLK_RATE)) dut
 	.dma_req(dma_req), .dma_ack(dack), .dma_tc(dtc), .dma_readdata(dma_rd), .dma_writedata(),
 	.irq(irq), .audio_l(audio_l), .audio_r(audio_r),
 	.mem_req(mem_req), .mem_we(mem_we), .mem_word(mem_word), .mem_addr(mem_addr),
-	.mem_wdata(mem_wdata), .mem_rdata(mem_rdata), .mem_ack(mem_ack)
+	.mem_wdata(mem_wdata), .mem_rdata(mem_rdata), .mem_ack(mem_ack),
+	.diag_clear(1'b0), .diag(gdiag)
 );
 
 wire        active, ddr_rd, ddr_we;
@@ -173,7 +177,8 @@ gus_ddr mem
 	.mem_wdata(mem_wdata), .mem_rdata(mem_rdata), .mem_ack(mem_ack),
 	.start_ok(1'b1), .active(active),
 	.ddr_addr(ddr_addr), .ddr_rd(ddr_rd), .ddr_we(ddr_we), .ddr_din(ddr_din), .ddr_be(ddr_be),
-	.ddr_busy(ddr_busy), .ddr_dout(ddr_dout), .ddr_dout_ready(ddr_dout_ready)
+	.ddr_busy(ddr_busy), .ddr_dout(ddr_dout), .ddr_dout_ready(ddr_dout_ready),
+	.cache_en(CACHE[0]), .diag_clear(1'b0), .diag_hits(c_hits), .diag_misses(c_misses)
 );
 
 // ---------------------------------------------------------------- DDR3 model: waitrequest and latency at random
@@ -539,6 +544,8 @@ initial begin
 		$display("  chip clock rate off");
 	end
 
+	$display("cache %0d: reads from the cache %0d, from the DDR3 %0d; chip clock: transitions lost %0d, most owed %0d, longest wait %0d clocks, waited %0d clocks over %0d requests",
+	         CACHE, c_hits, c_misses, gdiag[23:0], gdiag[31:24], gdiag[111:96], gdiag[63:32], gdiag[95:64]);
 	if (errors == 0) $display("PASS");
 	else $display("FAIL: %0d errors", errors);
 	$finish;
