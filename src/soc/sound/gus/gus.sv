@@ -49,6 +49,7 @@ module gus #(parameter CLK_RATE = 85_000_000)
 	// the byte at mem_addr, taken from mem_wdata[7:0]. A read returns the 16-bit word that
 	// contains the byte (low byte = even address).
 	output        mem_req,
+	output        mem_voice,      // the request is a voice read: its data may come late or not at all
 	output        mem_we,
 	output        mem_word,
 	output [19:0] mem_addr,
@@ -100,6 +101,7 @@ reg  [15:0] DRAM_i;
 wire        word;
 wire        dram_access;
 wire        dram_we;
+wire        dram_voice;
 
 // One request per access: the chip clock stands still from the moment the model raises
 // dram_access until the memory has answered, so address and data are stable throughout.
@@ -107,6 +109,7 @@ reg served;
 assign stall     = dram_access & ~served;
 assign mem_req   = stall & enable;
 assign mem_we    = dram_we;
+assign mem_voice = dram_voice;
 assign mem_word  = word;
 assign mem_addr  = dram_addr;
 assign mem_wdata = DRAM_o;
@@ -220,6 +223,7 @@ gf1 gf1 (
 	.dram_word     (word),
 	.dram_addr     (dram_addr),
 	.dram_refresh  (),
+	.dram_voice    (dram_voice),
 	.DRAM_DATA_i   (DRAM_i),
 	.DRAM_DATA_o   (DRAM_o),
 	.dram_we       (dram_we),

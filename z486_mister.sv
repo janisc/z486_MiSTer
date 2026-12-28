@@ -176,7 +176,7 @@ localparam CONF_STR = {
 `ifndef Z486NV_NO_GUS
 	"P1O[117],Gravis UltraSound,Off,On;",
 `ifdef Z486NV_GUS_DIAG
-	"P1O[116],GUS sample cache,On,Off;",   // test switch: Off = only the last word read is kept (release 21)
+	"P1O[116:115],GUS sample memory,No wait,Cache,Release 21;",   // test switch (gus_ddr.sv)
 `endif
 `endif
 	"-;",
@@ -1211,7 +1211,7 @@ system #(
 	.sample_gus_l        (sample_gus_l),
 	.sample_gus_r        (sample_gus_r),
 	.gus_enable          (status[117]),  // OSD "Gravis UltraSound" (O[117])
-	.gus_cache_off       (status[116]),  // OSD "GUS sample cache" (O[116])
+	.gus_mem_mode        (status[116:115]),  // OSD "GUS sample memory" (O[116:115], test builds)
 	.sound_fm_mode       (~status[60]),
 	.sound_cms_en        (1'b0),
 	.speaker_out         (speaker_out),

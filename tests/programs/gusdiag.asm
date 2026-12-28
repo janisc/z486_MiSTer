@@ -6,11 +6,13 @@
 ; What the numbers mean: the card's GF1 chip runs on a clock the core makes; while a sample is fetched that
 ; clock stands still, and the transitions it misses are owed and delivered afterwards at up to 2.28 times the
 ; chip's rate. "most owed" is the largest debt seen (255 = the limit); "transitions lost" counts those that
-; fell due while the debt was at its limit: from then on the chip runs that far behind. "reads from the
-; cache" / "from the DDR3" are the sample reads answered by the fork's sample cache (or, with the cache off,
-; by the last word read) and those that waited for the DDR3. "longest wait" is in cycles of the 45 MHz SoC
-; clock. Byte map at 2DFh (index at 2DEh): 0-2 lost, 3 most owed, 4-5 longest wait, 6 flags, 7 5Ah,
-; 8-10 reads from the cache, 11-13 from the DDR3. A write to 2DFh: bit 0 clears, bit 1 holds the counters.
+; fell due while the debt was at its limit: from then on the chip runs that far behind. "from the cache":
+; reads answered from the fork's sample cache (or the last word read, in the release-21 mode); "silence":
+; voice reads answered before their word had arrived (mode "no wait" only); "DDR3 reads": every read from
+; the DDR3 (misses that waited, words fetched in the background). "longest wait" is in cycles of the 45 MHz
+; SoC clock. Byte map at 2DFh (index at 2DEh): 0-2 lost, 3 most owed, 4-5 longest wait, 6 flags (bit 0 card
+; on, bits 2:1 mode: 0 no wait, 1 cache, 2 release 21), 7 5Ah, 8-10 from the cache, 11-13 silence, 14-16
+; DDR3 reads. A write to 2DFh: bit 0 clears the counters, bit 1 holds them still.
 ; nasm -f bin gusdiag.asm -o GUSDIAG.COM
 ;
 ; Copyright (c) 2026, z486_MiSTer native VGA fork. BSD 2-Clause licence: see LICENSE.txt in this folder.
@@ -38,7 +40,7 @@ start:  mov     si, 81h
 .snap:  mov     dx, DAT
         mov     al, 2                   ; hold the counters still
         out     dx, al
-        mov     di, buf                 ; the 16 bytes
+        mov     di, buf                 ; the 17 bytes
         xor     bl, bl
 .rd:    mov     dx, IDX
         mov     al, bl
@@ -48,7 +50,7 @@ start:  mov     si, 81h
         mov     [di], al
         inc     di
         inc     bl
-        cmp     bl, 16
+        cmp     bl, 17
         jb      .rd
         mov     dx, DAT
         xor     al, al                  ; let them run on
@@ -68,10 +70,16 @@ start:  mov     si, 81h
 .c1:    call    puts
         mov     dx, m_cache
         call    puts
-        mov     dx, m_on
-        test    byte [buf+6], 2
-        jnz     .c2
-        mov     dx, m_off
+        mov     al, [buf+6]
+        shr     al, 1
+        and     al, 3
+        mov     dx, m_nowait
+        cmp     al, 0
+        je      .c2
+        mov     dx, m_cmode
+        cmp     al, 1
+        je      .c2
+        mov     dx, m_r21
 .c2:    call    puts
 
         mov     dx, m_lost
@@ -92,9 +100,14 @@ start:  mov     si, 81h
         mov     eax, [buf+8]
         and     eax, 00FFFFFFh
         call    putdec
-        mov     dx, m_miss
+        mov     dx, m_late
         call    puts
         mov     eax, [buf+11]
+        and     eax, 00FFFFFFh
+        call    putdec
+        mov     dx, m_ddr
+        call    puts
+        mov     eax, [buf+14]
         and     eax, 00FFFFFFh
         call    putdec
         mov     dx, m_crlf
@@ -128,17 +141,21 @@ puts:   mov     ah, 9
         ret
 
 m_banner  db 'GUSDIAG: card $'
-m_cache   db ', sample cache $'
+m_cache   db ', sample memory: $'
+m_nowait  db 'no wait (cache, voices never wait)$'
+m_cmode   db 'cache (misses wait)$'
+m_r21     db 'release 21 (the last word read)$'
 m_on      db 'on$'
 m_off     db 'off$'
 m_lost    db 13, 10, 'transitions lost:  $'
 m_owed    db '   most owed: $'
 m_long    db '   longest wait (cycles): $'
 m_hits    db 13, 10, 'reads from the cache: $'
-m_miss    db '   from the DDR3: $'
+m_late    db 13, 10, 'voice reads answered with silence: $'
+m_ddr     db '   DDR3 reads: $'
 m_crlf    db 13, 10, '$'
 m_cleared db 'GUSDIAG: counters cleared', 13, 10, '$'
 m_none    db 'GUSDIAG: no diagnostics at 2DEh/2DFh (not a z486nv test build with them)', 13, 10, '$'
 numbuf    times 12 db 0
 numend    db '$'
-buf       times 16 db 0
+buf       times 20 db 0

@@ -204,7 +204,7 @@ module system (
 	output [15:0] sample_gus_l,
 	output [15:0] sample_gus_r,
 	input         gus_enable,		// Gravis UltraSound present: 240h/340h, IRQ 7, DMA 7
-	input         gus_cache_off,	// GUS sample memory: only the last word read is kept (test switch, release 21's way)
+	input   [1:0] gus_mem_mode,	// GUS sample memory (test switch): 0 no wait, 1 cache, 2 release 21's way (gus_ddr.sv)
 	input         sound_fm_mode,	// 0 = OPL2, 1 = OPL3
 	input         sound_cms_en,	    // Creative CM-S music enable
 
@@ -488,12 +488,12 @@ reg         dotdbg_cs;          // ports 2DAh-2DDh: DPRIO read-back bytes
 reg   [1:0] dotdbg_idx;
 reg         gusdiag_idx_cs;     // port 2DEh: GUS diagnostics, byte index (write; read back)
 reg         gusdiag_dat_cs;     // port 2DFh: GUS diagnostics, the byte at the index (read); command (write)
-reg   [3:0] gusdiag_idx = 4'd0;
+reg   [4:0] gusdiag_idx = 5'd0;
 reg         gusdiag_clear = 1'b0;
 reg         gusdiag_freeze = 1'b0;
 wire  [47:0] gus_diag;
-wire  [23:0] gus_diag_hits, gus_diag_misses;
-wire [127:0] gusdiag_bytes = {32'd0, gus_diag_misses, gus_diag_hits, 8'h5A, 6'd0, ~gus_cache_off, gus_on, gus_diag};
+wire  [23:0] gus_diag_hits, gus_diag_late, gus_diag_ddr;
+wire [159:0] gusdiag_bytes = {24'd0, gus_diag_ddr, gus_diag_late, gus_diag_hits, 8'h5A, 5'd0, gus_mem_mode, gus_on, gus_diag};
 wire        x87_ferr;           // z486 FERR#: unmasked x87 error pending
 reg         x87_ferr_d;
 reg         x87_ignne;
@@ -1032,7 +1032,7 @@ wire [7:0] iobus_readdata8 =
 	( dotstat2_cs                            ) ? dot_status2       :
 	( dotdbg_cs                              ) ? dot_dbg[dotdbg_idx*8 +: 8] :
 `ifdef Z486NV_GUS_DIAG
-	( gusdiag_idx_cs                         ) ? {gusdiag_freeze, 3'd0, gusdiag_idx} :
+	( gusdiag_idx_cs                         ) ? {gusdiag_freeze, 2'd0, gusdiag_idx} :
 	( gusdiag_dat_cs                         ) ? gusdiag_bytes[gusdiag_idx*8 +: 8] :
 `endif
 	( debug_port_cs                          ) ? 8'hE9             :
@@ -1369,12 +1369,12 @@ assign ddram_we             = boot_done ? (~lf_owner & (gus_active ? gus_ddram_w
 // GUS diagnostics for the test tools (GUSDIAG.COM): write the byte index to 2DEh, read the byte at 2DFh.
 // A write to 2DFh is a command: bit 0 clears the counters, bit 1 holds them still (set it before reading a
 // multi-byte counter, clear it afterwards). Bytes: 0-2 transitions lost, 3 most transitions owed, 4-5 longest
-// wait (cycles of the GUS clock, clk_soc), 6 flags (bit 0 card on, bit 1 sample cache on), 7 5Ah, 8-10 reads
-// answered without the DDR3, 11-13 reads that waited for it.
+// wait (cycles of the GUS clock, clk_soc), 6 flags (bit 0 card on, bits 2:1 the sample-memory mode), 7 5Ah,
+// 8-10 reads answered from the cache, 11-13 voice reads answered with silence, 14-16 reads from the DDR3.
 `ifdef Z486NV_GUS_DIAG
 always @(posedge clk_soc) begin
 	gusdiag_clear <= 1'b0;
-	if (iobus_write & gusdiag_idx_cs) gusdiag_idx <= iobus_writedata_byte[3:0];
+	if (iobus_write & gusdiag_idx_cs) gusdiag_idx <= iobus_writedata_byte[4:0];
 	if (iobus_write & gusdiag_dat_cs) begin
 		gusdiag_clear  <= iobus_writedata_byte[0];
 		gusdiag_freeze <= iobus_writedata_byte[1];
@@ -1385,7 +1385,7 @@ end
 // Gravis UltraSound: xolod79's GF1 model (ao486 GUS branch). Its megabyte of sample memory lives
 // in the DDR3 behind the port above; the chip clock waits for the memory (see gus.sv).
 generate if (ENABLE_GUS) begin : g_gus
-	wire        gus_mem_we, gus_mem_word, gus_mem_ack;
+	wire        gus_mem_we, gus_mem_word, gus_mem_ack, gus_mem_voice;
 	wire [19:0] gus_mem_addr;
 	wire [15:0] gus_mem_wdata, gus_mem_rdata;
 	wire [15:0] gus_audio_l, gus_audio_r;
@@ -1443,6 +1443,7 @@ generate if (ENABLE_GUS) begin : g_gus
 		.audio_l       (gus_audio_l),
 		.audio_r       (gus_audio_r),
 		.mem_req       (gus_req_soc),
+		.mem_voice     (gus_mem_voice),
 		.mem_we        (gus_mem_we),
 		.mem_word      (gus_mem_word),
 		.mem_addr      (gus_mem_addr),
@@ -1459,6 +1460,7 @@ generate if (ENABLE_GUS) begin : g_gus
 		.clk            (clk_sys),
 		.reset          (reset | ~boot_done | ~gus_on),
 		.mem_req        (SPLIT_SOC_CLK ? gus_req_sys : gus_req_soc),
+		.mem_voice      (gus_mem_voice),   // stable while the request is up, as the address
 		.mem_we         (gus_mem_we),
 		.mem_word       (gus_mem_word),
 		.mem_addr       (gus_mem_addr),
@@ -1476,19 +1478,21 @@ generate if (ENABLE_GUS) begin : g_gus
 		.ddr_dout       (ddram_dout),
 		.ddr_dout_ready (ddram_dout_ready & ~lf_owner),
 `ifdef Z486NV_GUS_DIAG
-		.cache_en       (~gus_cache_off),   // the OSD test switch
+		.mode           (gus_mem_mode),     // the OSD test switch
 `else
-		.cache_en       (1'b1),
+		.mode           (2'd0),
 `endif
 		.diag_clear     (gusdiag_clear),
 		.diag_freeze    (gusdiag_freeze),
 		.diag_hits      (gus_diag_hits),
-		.diag_misses    (gus_diag_misses)
+		.diag_late      (gus_diag_late),
+		.diag_ddr       (gus_diag_ddr)
 	);
 end else begin : g_no_gus
 	assign gus_diag          = 48'd0;
 	assign gus_diag_hits     = 24'd0;
-	assign gus_diag_misses   = 24'd0;
+	assign gus_diag_late     = 24'd0;
+	assign gus_diag_ddr      = 24'd0;
 	assign gus_readdata      = 8'hFF;
 	assign gus_wait          = 1'b0;
 	assign gus_irq           = 1'b0;

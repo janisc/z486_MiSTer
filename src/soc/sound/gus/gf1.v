@@ -25,6 +25,7 @@ module gf1
 	output        dram_word,
 	output [19:0] dram_addr,
 	output        dram_refresh,
+	output        dram_voice,    // z486nv: this access is the voice read of the cycle (clk_sel[10]), not a CPU/DMA one
 	output reg [15:0] audio_l,
 	output reg [15:0] audio_r
 );
@@ -754,6 +755,7 @@ module gf1
 	assign dram_word = dram_cpu_access_16;
 //	assign dram_access = (clk_sel[4] & cpu_dram_access) | clk_sel[11] ; // CPU and Voice dram access
 	assign dram_access = (clk_sel[3] & cpu_dram_access) | clk_sel[10] ; // CPU and Voice dram access
+	assign dram_voice  = clk_sel[10];
 	
 	reg [15:0] dram_bus;
 	wire [15:0] dram_in;
