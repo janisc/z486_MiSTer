@@ -54,7 +54,11 @@ module gus #(parameter CLK_RATE = 85_000_000)
 	output [19:0] mem_addr,
 	output [15:0] mem_wdata,
 	input  [15:0] mem_rdata,
-	input         mem_ack
+	input         mem_ack,
+
+	// test tools (ports 2DEh/2DFh in system.sv): how the chip clock fares against the memory's latency
+	input         diag_clear,
+	output [111:0] diag           // {longest wait, requests, cycles waited, most transitions owed, transitions lost}
 );
 
 //------------------------------------------------------------------------------ chip clock
@@ -114,6 +118,36 @@ always @(posedge clk) begin
 		if (~dram_we) DRAM_i <= mem_rdata;
 	end
 end
+
+//------------------------------------------------------------------------------ diagnostics
+
+// Counted on this clock, cleared by diag_clear. A transition is lost when one falls due while the debt
+// counter is full (a wait longer than 255 transitions, about 13 us): the chip then runs behind for good.
+reg [23:0] d_lost = 0;          // transitions lost
+reg  [7:0] d_owed_max = 0;      // the largest debt seen
+reg [31:0] d_wait = 0;          // cycles the chip clock stood still for memory
+reg [31:0] d_req = 0;           // memory requests
+reg [15:0] d_wait_max = 0;      // the longest single wait, in cycles
+reg [15:0] d_wait_cur = 0;
+reg        d_req_q = 0;
+always @(posedge clk) begin
+	d_req_q <= mem_req;
+	if (diag_clear) begin
+		d_lost <= 0; d_owed_max <= 0; d_wait <= 0; d_req <= 0; d_wait_max <= 0; d_wait_cur <= 0;
+	end
+	else begin
+		if (tick & ~deliver & (&owed) & ~&d_lost) d_lost <= d_lost + 1'd1;
+		if (owed > d_owed_max) d_owed_max <= owed;
+		if (mem_req) begin
+			if (~&d_wait) d_wait <= d_wait + 1'd1;
+			if (~&d_wait_cur) d_wait_cur <= d_wait_cur + 1'd1;
+			if (d_wait_cur >= d_wait_max) d_wait_max <= d_wait_cur + {15'd0, ~&d_wait_cur};
+		end
+		else d_wait_cur <= 0;
+		if (mem_req & ~d_req_q & ~&d_req) d_req <= d_req + 1'd1;
+	end
+end
+assign diag = {d_wait_max, d_req, d_wait, d_owed_max, d_lost};
 
 //------------------------------------------------------------------------------ registers
 
