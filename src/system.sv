@@ -1480,7 +1480,7 @@ generate if (ENABLE_GUS) begin : g_gus
 `ifdef Z486NV_GUS_DIAG
 		.mode           (gus_mem_mode),     // the OSD test switch
 `else
-		.mode           (2'd0),
+		.mode           (2'd1),           // release builds: the cache, every miss waits (No wait mode under investigation)
 `endif
 		.diag_clear     (gusdiag_clear),
 		.diag_freeze    (gusdiag_freeze),
