@@ -15,7 +15,10 @@ import csv
 import errno
 import fnmatch
 import os
-import pty
+try:
+    import pty
+except ImportError:          # Windows has no pty module: the build output goes through a pipe instead
+    pty = None
 import re
 import shutil
 import subprocess
@@ -156,7 +159,7 @@ def run_cmd(cmd: list[str], cwd: Path, log: Path, stream: bool = True) -> int:
         f.flush()
         try:
             master_fd, slave_fd = pty.openpty()
-        except OSError:
+        except (OSError, AttributeError):   # AttributeError: pty is None (Windows)
             master_fd = slave_fd = -1
 
         if master_fd >= 0:
