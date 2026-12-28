@@ -1327,9 +1327,12 @@ svga_linebuf svga_linebuf
 	.ddr_burstcnt   (lf_ddram_burstcnt),
 	.ddr_dout       (ddram_dout),
 	.ddr_dout_ready (ddram_dout_ready & lf_owner),
-	// wait for main_memory only before taking the bus; once the fetcher owns it,
-	// main_memory holds its request (masked below) until the burst is done
-	.ddr_busy       (ddram_busy | ((mm_active | gus_active) & ~lf_owner)),
+	// wait for main_memory and the GUS only before taking the bus; once the fetcher owns it, they hold
+	// their requests (masked below) until the line is done. The port's own busy counts only once the
+	// fetcher owns it: upstream's DDR3 backend (20261228) shows busy whenever the CPU has guest RAM
+	// traffic and gives this port priority only while a request is held, so the fetcher takes the port
+	// first and then waits, as the GUS bridge does.
+	.ddr_busy       (lf_owner ? ddram_busy : (mm_active | gus_active)),
 	.owner          (lf_owner)
 );
 
