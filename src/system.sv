@@ -488,11 +488,12 @@ reg         dotdbg_cs;          // ports 2DAh-2DDh: DPRIO read-back bytes
 reg   [1:0] dotdbg_idx;
 reg         gusdiag_idx_cs;     // port 2DEh: GUS diagnostics, byte index (write; read back)
 reg         gusdiag_dat_cs;     // port 2DFh: GUS diagnostics, the byte at the index (read); command (write)
-reg   [4:0] gusdiag_idx = 5'd0;
-reg [191:0] gusdiag_snap = 192'd0;
+reg   [3:0] gusdiag_idx = 4'd0;
 reg         gusdiag_clear = 1'b0;
-wire [111:0] gus_diag;
-wire  [31:0] gus_diag_hits, gus_diag_misses;
+reg         gusdiag_freeze = 1'b0;
+wire  [47:0] gus_diag;
+wire  [23:0] gus_diag_hits, gus_diag_misses;
+wire [127:0] gusdiag_bytes = {32'd0, gus_diag_misses, gus_diag_hits, 8'h5A, 6'd0, ~gus_cache_off, gus_on, gus_diag};
 wire        x87_ferr;           // z486 FERR#: unmasked x87 error pending
 reg         x87_ferr_d;
 reg         x87_ignne;
@@ -1030,8 +1031,10 @@ wire [7:0] iobus_readdata8 =
 	( dotstat_cs                             ) ? dot_status        :
 	( dotstat2_cs                            ) ? dot_status2       :
 	( dotdbg_cs                              ) ? dot_dbg[dotdbg_idx*8 +: 8] :
-	( gusdiag_idx_cs                         ) ? {3'd0, gusdiag_idx} :
-	( gusdiag_dat_cs                         ) ? gusdiag_snap[gusdiag_idx*8 +: 8] :
+`ifdef Z486NV_GUS_DIAG
+	( gusdiag_idx_cs                         ) ? {gusdiag_freeze, 3'd0, gusdiag_idx} :
+	( gusdiag_dat_cs                         ) ? gusdiag_bytes[gusdiag_idx*8 +: 8] :
+`endif
 	( debug_port_cs                          ) ? 8'hE9             :
 	                                             8'hFF;
 
@@ -1315,6 +1318,11 @@ always @(posedge clk_sys) begin
 	else if (ddram_dout_ready & ~lf_owner & ~gus_active) mm_rd_pending <= 0;
 end
 
+`ifdef Z486NV_NO_NATIVE_FB
+// built without the line fetcher (Z486NV_NO_NATIVE_FB): the port has main_memory and the GUS only
+assign lf_owner = 1'b0; assign lf_ddram_addr = 29'd0; assign lf_ddram_rd = 1'b0; assign lf_ddram_burstcnt = 8'd1;
+assign lf_pixel = 8'd0; assign lf_rgb = 24'd0; assign lf_pix_ce = 1'b0;
+`else
 svga_linebuf svga_linebuf
 (
 	.clk            (clk_sys),
@@ -1347,6 +1355,7 @@ svga_linebuf svga_linebuf
 	.ddr_busy       (lf_owner ? ddram_busy : (mm_active | gus_active)),
 	.owner          (lf_owner)
 );
+`endif
 
 // Three masters: the line fetcher wins while it owns the port (it only takes it when nothing is in
 // flight), then the GUS sample memory for the length of one beat, then main_memory.
@@ -1358,20 +1367,20 @@ assign ddram_be             = boot_done ? (gus_active ? gus_ddram_be  : fb_ddram
 assign ddram_we             = boot_done ? (~lf_owner & (gus_active ? gus_ddram_we : fb_ddram_we)) : 1'b0;
 
 // GUS diagnostics for the test tools (GUSDIAG.COM): write the byte index to 2DEh, read the byte at 2DFh.
-// A write to 2DFh is a command: bit 0 clears the counters, bit 1 takes the snapshot that 2DFh reads
-// (so a multi-byte counter is read in one piece). Snapshot bytes: 0-2 transitions lost, 3 most
-// transitions owed, 4-7 cycles waited for memory, 8-11 memory requests, 12-13 longest wait (cycles of
-// the GUS clock, clk_soc), 14 flags (bit 0 card on, bit 1 sample cache on), 15 5Ah, 16-19 reads from the
-// cache, 20-23 reads from the DDR3.
+// A write to 2DFh is a command: bit 0 clears the counters, bit 1 holds them still (set it before reading a
+// multi-byte counter, clear it afterwards). Bytes: 0-2 transitions lost, 3 most transitions owed, 4-5 longest
+// wait (cycles of the GUS clock, clk_soc), 6 flags (bit 0 card on, bit 1 sample cache on), 7 5Ah, 8-10 reads
+// answered without the DDR3, 11-13 reads that waited for it.
+`ifdef Z486NV_GUS_DIAG
 always @(posedge clk_soc) begin
 	gusdiag_clear <= 1'b0;
-	if (iobus_write & gusdiag_idx_cs) gusdiag_idx <= iobus_writedata_byte[4:0];
+	if (iobus_write & gusdiag_idx_cs) gusdiag_idx <= iobus_writedata_byte[3:0];
 	if (iobus_write & gusdiag_dat_cs) begin
-		gusdiag_clear <= iobus_writedata_byte[0];
-		if (iobus_writedata_byte[1])
-			gusdiag_snap <= {64'd0, gus_diag_misses, gus_diag_hits, 8'h5A, 6'd0, ~gus_cache_off, gus_on, gus_diag};
+		gusdiag_clear  <= iobus_writedata_byte[0];
+		gusdiag_freeze <= iobus_writedata_byte[1];
 	end
 end
+`endif
 
 // Gravis UltraSound: xolod79's GF1 model (ao486 GUS branch). Its megabyte of sample memory lives
 // in the DDR3 behind the port above; the chip clock waits for the memory (see gus.sv).
@@ -1441,6 +1450,7 @@ generate if (ENABLE_GUS) begin : g_gus
 		.mem_rdata     (gus_mem_rdata),
 		.mem_ack       (gus_mem_ack),
 		.diag_clear    (gusdiag_clear),
+		.diag_freeze   (gusdiag_freeze),
 		.diag          (gus_diag)
 	);
 
@@ -1465,15 +1475,20 @@ generate if (ENABLE_GUS) begin : g_gus
 		.ddr_busy       (ddram_busy | lf_owner),
 		.ddr_dout       (ddram_dout),
 		.ddr_dout_ready (ddram_dout_ready & ~lf_owner),
-		.cache_en       (~gus_cache_off),
+`ifdef Z486NV_GUS_DIAG
+		.cache_en       (~gus_cache_off),   // the OSD test switch
+`else
+		.cache_en       (1'b1),
+`endif
 		.diag_clear     (gusdiag_clear),
+		.diag_freeze    (gusdiag_freeze),
 		.diag_hits      (gus_diag_hits),
 		.diag_misses    (gus_diag_misses)
 	);
 end else begin : g_no_gus
-	assign gus_diag          = 112'd0;
-	assign gus_diag_hits     = 32'd0;
-	assign gus_diag_misses   = 32'd0;
+	assign gus_diag          = 48'd0;
+	assign gus_diag_hits     = 24'd0;
+	assign gus_diag_misses   = 24'd0;
 	assign gus_readdata      = 8'hFF;
 	assign gus_wait          = 1'b0;
 	assign gus_irq           = 1'b0;

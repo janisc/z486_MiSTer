@@ -38,13 +38,19 @@ module gus_ddr #(parameter [28:0] BASE = {4'h3, 8'hE0, 17'd0},   // byte address
 	input             ddr_dout_ready,
 
 	input             diag_clear,
-	output reg [31:0] diag_hits = 0,
-	output reg [31:0] diag_misses = 0
+	input             diag_freeze,
+	output reg [23:0] diag_hits = 0,
+	output reg [23:0] diag_misses = 0
 );
 
 localparam [2:0] S_IDLE = 3'd0, S_RD = 3'd1, S_RDW = 3'd2, S_WR = 3'd3, S_LOOK = 3'd4, S_INIT = 3'd5;
 localparam       N  = 1 << LINES_LOG2;
 localparam       TW = 17 - LINES_LOG2;                     // tag bits
+`ifdef Z486NV_GUS_DIAG
+localparam bit   DIAG = 1'b1;                              // the counters exist in test builds only
+`else
+localparam bit   DIAG = 1'b0;
+`endif
 
 reg  [2:0] state = S_INIT;
 
@@ -136,14 +142,14 @@ always @(posedge clk) begin
 				else if (~mem_we & hit1) begin
 					mem_rdata <= kept[lane +: 16];
 					mem_ack   <= 1'b1;
-					if (~diag_clear) diag_hits <= diag_hits + 1'd1;
+					if (DIAG & ~diag_clear & ~diag_freeze & ~&diag_hits) diag_hits <= diag_hits + 1'd1;
 				end
 				else if (start_ok) begin
 					a_r   <= mem_addr;
 					d_r   <= mem_wdata;
 					w_r   <= mem_word;
 					state <= mem_we ? S_WR : S_RD;
-					if (~mem_we & ~diag_clear) diag_misses <= diag_misses + 1'd1;
+					if (DIAG & ~mem_we & ~diag_clear & ~diag_freeze & ~&diag_misses) diag_misses <= diag_misses + 1'd1;
 				end
 			end
 
@@ -152,7 +158,7 @@ always @(posedge clk) begin
 				mem_rdata <= line_q[lane +: 16];
 				mem_ack   <= 1'b1;
 				state     <= S_IDLE;
-				if (~diag_clear) diag_hits <= diag_hits + 1'd1;
+				if (DIAG & ~diag_clear & ~diag_freeze & ~&diag_hits) diag_hits <= diag_hits + 1'd1;
 			end
 			else if (start_ok) begin
 				a_r   <= mem_addr;
@@ -161,7 +167,7 @@ always @(posedge clk) begin
 				whit  <= chit;
 				wline <= line_q;
 				state <= mem_we ? S_WR : S_RD;
-				if (~mem_we & ~diag_clear) diag_misses <= diag_misses + 1'd1;
+				if (DIAG & ~mem_we & ~diag_clear & ~diag_freeze & ~&diag_misses) diag_misses <= diag_misses + 1'd1;
 			end
 
 		// Avalon-MM: the request is held until the port accepts it

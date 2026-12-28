@@ -156,12 +156,14 @@ localparam CONF_STR = {
 	"P1,Audio & Video;",
 	"P1-;",
 	"P1OMN,Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
+`ifndef Z486NV_NO_TV15
 	"P1O[127],Analog output,VGA 31kHz,TV 15kHz;",
 	"h2P1O[126],TV frame rate,60 Hz,Native;",
 	"h2P1O[125],TV picture,Native size,Fill;",
 	"h2P1O[124:122],TV H-position,0,+0.5us,-0.5us,-1us,-1.5us,-2us,-2.5us,-3us;",
 	"h2P1O[120:118],TV V-position,0,+4,+8,+12,+16,-4,-8,-12;",
 	"h2P1O[121],TV hi-res modes,Line drop,Interlace;",
+`endif
 	"P1oDE,Scale,Normal,V-Integer,Narrower HV-Integer,Wider HV-Integer;",
 	"P1oN,Border,No,Yes;",
 	"P1-;",
@@ -171,8 +173,12 @@ localparam CONF_STR = {
 	"P1oBC,Stereo Mix,none,25%,50%,100%;",
 	"P1oO,SB Swap L/R,Off,On;",
 	"P1OP,MT32 Volume Ctl,MIDI,Line-In;",
+`ifndef Z486NV_NO_GUS
 	"P1O[117],Gravis UltraSound,Off,On;",
+`ifdef Z486NV_GUS_DIAG
 	"P1O[116],GUS sample cache,On,Off;",   // test switch: Off = only the last word read is kept (release 21)
+`endif
+`endif
 	"-;",
 	"P2,Hardware;",
 	"P2o01,Boot 1st,Floppy/Hard Disk,Floppy,Hard Disk,CD-ROM;",
@@ -260,7 +266,11 @@ wire        ps2_mouse_data_in;
 
 wire        core_ce_pixel;
 wire        core_dot_ce;
+`ifdef Z486NV_NO_TV15
+wire        tv15_en = 1'b0;          // built without the TV output (Z486NV_NO_TV15)
+`else
 wire        tv15_en = status[127];   // OSD "Analog output" = TV 15kHz
+`endif
 wire        core_hs_neg;
 wire        core_vs_neg;
 wire  [7:0] core_r;
@@ -991,7 +1001,11 @@ system #(
 	.ENABLE_SHARED_MAILBOX(1'b1),
 	// DE10-Nano deliberately remains the PC-only build.
 	.ENABLE_VOODOO(1'b0),
+`ifdef Z486NV_NO_GUS
+	.ENABLE_GUS(1'b0),
+`else
 	.ENABLE_GUS(1'b1),
+`endif
 	.ENABLE_HW_DEBUG(ENABLE_HW_DEBUG)
 ) core (
 	.clk_sys             (clk_cpu),
@@ -1550,6 +1564,11 @@ assign VGA_DISABLE   = 1'b0;
 // played at half the dot rate). The scaler keeps the 31 kHz raster, so HDMI is
 // unchanged. Sync polarity on the port is fixed negative in that mode.
 
+`ifdef Z486NV_NO_TV15
+assign VGA_ALT_EN = 1'b0;
+assign {VGA_ALT_R, VGA_ALT_G, VGA_ALT_B, VGA_ALT_HS, VGA_ALT_VS, VGA_ALT_DE} = 27'd0;
+assign tv_ilace   = 1'b0;
+`else
 wire  [7:0] alt_pre_r, alt_pre_g, alt_pre_b;
 wire        alt_pre_hs, alt_pre_vs, alt_pre_de;
 vga_tv15 #(.CLK_RATE(CLOCK_RATE_HZ)) vga_tv15
@@ -1590,6 +1609,7 @@ dot_resync #(.WIDTH(27)) dot_resync_alt
 	.running (),
 	.resyncs ()
 );
+`endif
 assign HDMI_FREEZE   = 1'b0;
 assign HDMI_BLACKOUT = 1'b0;
 assign HDMI_BOB_DEINT = 1'b0;
@@ -1618,8 +1638,14 @@ wire [20:0] fb_w24_mul = vga_stride * 21'd2731;
 wire [11:0] fb_width24 = {1'b0, fb_w24_mul[20:10]};   // 9-bit chars x 2731 fits 21 bits
 wire fb24        = ~vga_flags[2] && (vga_flags[1:0] == 2'd3);
 assign fb_bpp     = fb24 ? 2'd2 : fb16 ? 2'd1 : 2'd0;
+`ifdef Z486NV_NO_NATIVE_FB
+// built without the line fetcher: in the framebuffer modes the analog port takes the scaler's picture, as on ao486
+assign fb_native  = 1'b0;
+assign VGA_SCALER = fb_en;
+`else
 assign fb_native  = fb_en;
 assign VGA_SCALER = 1'b0;
+`endif
 assign video_f60  = 1'b0;
 // Real VGA sync polarity on the analog port (400-line modes H-/V+, 350-line H+/V-,
 // 480-line H-/V-), so multisync monitors pick the right preset.
