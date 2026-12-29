@@ -10,9 +10,10 @@ UltraSound` to `On` on the OSD's Audio & Video page and the card is there at the
 usual place: port 240h, IRQ 7, DMA 7, 1 MB of sample memory, so
 `SET ULTRASND=240,7,7,7,7` in AUTOEXEC.BAT. The Sound Blaster stays at 220h, IRQ 5,
 DMA 1 and 5, so one disk can serve both. The card is xolod79's GF1 model from the GUS
-branch of ao486_MiSTer, unchanged; what is new is where its memory lives, in the HPS
-DDR3, because the SDRAM is z486's main memory ([docs/GUS.md](GUS.md) explains
-how, and how to do the same in the stock core). Gravis's own software (ULTRINIT, the
+branch of ao486_MiSTer, with one output added in release 22; what is new is where its memory
+lives, in the HPS DDR3. When the card came in, the SDRAM was z486's main memory; since z486
+20261228 the main memory is in the DDR3 as well, and no SDRAM module is needed (this note
+explains how the card is hosted, and how to do the same in the stock core). Gravis's own software (ULTRINIT, the
 patch set for MIDI, the players) is not included; the old-software archives carry it,
 and the Future Crew demo disk of the 0MHz collection comes with a set. The resources
 are fixed: a program that insists on another IRQ, another DMA channel or an 8-bit DMA
@@ -25,15 +26,19 @@ combination is clean.
 The Gravis UltraSound here is xolod79's work: the GF1 chip model `gf1.v` and the register glue
 come from the GUS branch of his ao486_MiSTer fork
 (https://github.com/xolod79/ao486_MiSTer, commit `98374e4`; since merged into MiSTer-devel's
-ao486). `src/soc/sound/gus/gf1.v` is his file, unchanged. What this tree adds is a different
-way of giving the chip its sample memory, so that it fits a core whose SDRAM is taken.
+ao486). `src/soc/sound/gus/gf1.v` is his file; release 22 adds one output, `dram_voice`, which
+marks the memory access that is a voice's read (the model's behaviour is untouched). What this
+tree adds is a different way of giving the chip its sample memory, so that it fits a core whose
+SDRAM is taken.
 
 ## The problem
 
 In ao486 the main memory is the HPS DDR3, and the GUS owns the SDRAM module for its megabyte of
-sample memory, through a dedicated controller that answers within a few clocks. In z486 the
-SDRAM is the main memory. The FPGA's block RAM is no way out either: the DE10-Nano build has
-about 85 KB of it left, and a GUS needs 256 KB at the very least.
+sample memory, through a dedicated controller that answers within a few clocks. In z486 up to
+20261222 the SDRAM was the main memory (since 20261228 the core does not use it at all, and the
+card's memory stays in the DDR3, so the card needs no module either). The FPGA's block RAM is no
+way out: the DE10-Nano build has about 85 KB of it left, and a GUS needs 256 KB at the very
+least.
 
 ## The idea
 
@@ -203,6 +208,55 @@ the port accesses themselves. Every port access crosses the I/O bus, which runs 
 was not affected in what was tried: Second Reality played with the UltraSound from its first
 screen to the end, listened to.
 
+## Release 22: a sample cache, and voices that hardly ever wait
+
+Upstream z486 20261228 moves the CPU's main memory into the HPS DDR3, behind
+`ddr3_guest_backend`. The card's megabyte at 3E00_0000h now reaches the DDR3 through the
+backend's pass-through port, one request at a time and between the CPU's own traffic, so a single
+read can take anything from a dozen clocks to several hundred. With the held chip clock of
+releases 11 to 21 every voice read waited for all of it. Release 22 changes `gus_ddr.sv`, and
+adds one output to `gf1.v` (`dram_voice`, the voice read of a slot):
+
+- **A cache:** four-way set-associative, 1024 words of eight bytes in block RAM (12 M10K). The
+  set number mixes in higher address bits, so samples that start on aligned addresses spread over
+  the sets.
+- **Fetched ahead:** every voice read asks for the word the voice will need next, the next one
+  in the second half of a word and the previous one in the first half (a voice can play
+  backwards), through a queue of eight.
+- **A voice waits at most 2 microseconds:** a voice read whose word is not in the cache waits for
+  it, fetched before anything else, for at most 180 clocks of 90 MHz. Then it is answered with
+  silence and the word is there the next time. The chip can make up 13 microseconds, so it never
+  falls behind on a voice read.
+- **Transfers stay exact:** a DMA or DRAM-port read that misses waits for the DDR3 however long
+  it takes; a write goes to the DDR3 and drops the word from the cache.
+
+A direct-mapped cache came first. In Second Reality the voices whose words shared a set threw
+each other out every frame, every such miss became a sample of silence (about three million in
+two minutes) and the owner heard static. With four ways and the short wait the count was 0 for
+the whole demo.
+
+Release builds have this one way of reading the memory. Test builds (`Z486NV_GUS_DIAG`, see
+[HOW_IT_WORKS.md](HOW_IT_WORKS.md)) add a menu switch `GUS sample memory` with two more for
+comparison, the same cache with every miss waiting and release 21's single kept word, and
+counters on ports 2DEh/2DFh that `tests/programs/GUSDIAG` prints.
+
+Measured on the card, Second Reality from start to end on a test build with this logic: no
+chip-clock transition lost, at most 20 owed at a time, the longest wait 45 cycles of 45 MHz, no
+voice read answered with silence. On the release binary: the opening song against a recording of
+ao486 MiSTer, in pieces of 60 ms, all 1,154 that could be measured clearly on the same video
+frame. The demo's second song does not compare this way: the player starts it when an opening
+part ends and adds its tempo to a counter that is never reset, so its rows land on frames that
+depend on how fast the machine got through the opening parts. Every z486 build, release 21 and
+DOSBox differ from ao486 there, as two real PCs would; the opening song shows that the card plays
+what the player writes, on time, in all three ways of reading the memory.
+
+Port accesses: on the release binary `GUSSVGA` gets through 79 to 83 % of release 21's rounds,
+with no errors; on one test build the three ways of reading the memory came within 1.5 % of each
+other. The time goes into the I/O bus and the DDR3 port that the card now shares with the CPU's
+memory, not into the cache. A player that uploads its samples through the ports takes a little
+longer to start: from Enter to Second Reality's first note it is 1.8 to 2.4 seconds more than on
+ao486 MiSTer, where release 21 took 1.2 seconds more (the demo's loading counts in that too).
+
 ## Cost and timing (DE10-Nano, Quartus 17.1, 85 MHz)
 
 | | without GUS | with GUS |
@@ -258,8 +312,10 @@ Hardware (DE10-Nano, the Future Crew demo disk with Gravis's software and `ULTRA
 - No recording: the card's inputs are not connected.
 - The GUS audio crosses from the system clock to the audio clock like the other sound sources
   of the core, without a synchroniser.
-- The voices read memory in every slot. With the single kept word, a busy tune costs on the
-  order of a million single-beat DDR3 reads per second. A small direct-mapped cache in
-  `gus_ddr.sv` would cut that several times.
+- A voice whose word is not in the cache after 2 microseconds plays one sample of silence. On
+  the card that never happened in Second Reality; a program that plays many long samples at
+  once while the CPU keeps the DDR3 busy could meet it.
+- Port accesses are slower than in release 21 (see "Release 22"); a program that streams
+  samples through the ports while it plays has not been tried.
 - No game that uses an SVGA mode and the GUS at the same time has been tried; the stress program
   stands in for one.

@@ -84,6 +84,52 @@ together with an SVGA game (see [GUS.md](GUS.md)).
 Newest first. The records of the releases before 17 are in the
 [changelog](../CHANGELOG.md), each under its release.
 
+### Release 22, `z486nv_20261229`
+
+In simulation, on the release source: the fork's benches all pass (`tb_vga_porch`,
+`tb_vga_fixes`, `tb_dv_sink`, `tb_iobus_wait`, `tb_dot_pll_cfg`, `tb_gus` at 85 and 45 MHz), and
+upstream's own give the same results as on upstream's 20261228 source: the two video benches that
+Verilator 5.052 does not build (as at release 21), `tb_ddr3_guest_backend` stopping at its first
+test (the bench predates the 64-byte lines), the rest passing. `tb_gus` passes in each of the
+three ways of reading the sample memory, with zero errors in every read-back, poke and peek and
+DMA test while voices run and the memory is taken away for 600 clocks at a time. A new bench for
+the line fetcher in the 320-wide modes, `tb_svga_linebuf_dotdiv`, checks the colour at every
+pixel enable of a line: 0 wrong after the fix, 638 of 640 pixels one off before it, the plain
+640-pixel line unchanged.
+
+On the release binary, without a display: the frame rate timed in every clock family (70.2,
+60.1, 52.9, 62.0 and 59.5 Hz in 13h, 12h, 103h, 105h and 112h); the fork's DOS test programs in
+one batch of 21 runs without a mismatch, 17 outputs the same as the previous test build's byte
+for byte and the four runs of the Gravis UltraSound beside a VBE mode at 79 to 83 % of release
+21's rounds, no errors (see [GUS.md](GUS.md)); the raster read back from the hardware in fourteen
+modes under a direct-video ini, equal in every figure to release 21's and to release 18's table;
+the scaler's frame header in all three buffers.
+
+On the direct-video output, through a capture card: `EDGECOLS` (four one-pixel lines at each
+side) in 10Eh and 10Dh shows four evenly spaced lines at both edges, where the test build
+without the fix showed three at the left and the last column spilling over; `EDGECOLS 10E Z`
+(register 16h set to 0) shows the top row six capture lines high, where the test build showed
+three.
+
+Second Reality with the Gravis UltraSound, recorded through the capture card from the setup
+screen to the end, against a recording of ao486 MiSTer: the opening song in pieces of 60 ms, all
+1,154 that could be measured clearly on the same video frame; no click or thump anywhere in the 14
+minutes (the test builds whose sound-card clock had failed timing in the fitter had them). The
+owner listened to it on the release binary [OWNER'S VERDICT].
+
+[LAUNCH TEST AND HDMI LOOK]
+
+On test builds of the same logic: the GUS counters over the whole of Second Reality (no
+chip-clock transition lost, at most 20 owed, no voice read answered with silence), the opening
+song frame for frame in all three ways of reading the memory, and the launch test over 41 games
+on the first build of the upstream merge: 37 as on release 21, Beneath a Steel Sky (both
+versions) and BattleTech: The Crescent Hawk's Revenge starting again, Alone in the Dark 2 caught
+at a scene change. Quake's `timedemo demo1` on that build: 16.9 frames a second (release 21:
+15.5).
+
+Not done with this release: a 15 kHz TV, a scaler behind the analog port, the core without an
+SDRAM module.
+
 ### Release 21, `z486nv_20261223`
 
 Two titles of the launch list stop on this release: Beneath a Steel Sky, both versions, ends at

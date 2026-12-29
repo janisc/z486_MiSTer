@@ -123,7 +123,7 @@ PROFILES: dict[str, Profile] = {
         clock_rate_hz=90_000_000,
         vga_clock_rate_hz=90_000_000,
         enable_hw_debug=False,
-        assignments=SPEED_ASSIGNMENTS + (("SEED", "1"),),
+        assignments=SPEED_ASSIGNMENTS + (("SEED", "3"),),
     ),
     "90mhz": Profile(
         name="90mhz",

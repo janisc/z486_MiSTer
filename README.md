@@ -12,8 +12,8 @@ everything of upstream z486, whose README is at the end of this file.
 
 Copy `z486nv_<date>.rbf` from the [Releases page](../../releases) to `/media/fat/_Computer`,
 or let update_all do it ([Installing and updating](#installing-and-updating)). The boot
-ROMs, the disk images, the SDRAM module and the MiSTer main version are the stock core's.
-Then find your display:
+ROMs, the disk images and the MiSTer main version are the stock core's. Since release 22 no
+SDRAM module is needed, as for the stock core. Then find your display:
 
 | Your display | MiSTer.ini | OSD | What to expect |
 |---|---|---|---|
@@ -34,19 +34,22 @@ The TV options appear in the menu while `Analog output` is `TV 15kHz`:
 
 [docs/DISPLAYS.md](docs/DISPLAYS.md) has the reasons and the details for each display.
 
-## What is new in release 21
+## What is new in release 22
 
-- **A much faster CPU, from upstream z486 20261222:** the CPU runs at 90 MHz and the rest of
-  the system at 45 MHz, the caches doubled to 16 KB each, the x87 is pipelined and a larger
-  branch predictor came in. Upstream's figures against 20261211: Quake +43.6 %, Norton SysInfo
-  +37.6 %, 3DBench +23.2 %, Doom +14.6 %, PC Player Bench +13.5 %.
-- **Upstream's fixes come along:** TopBench's CPU detection, Tyrian's joystick drift, the Sound
-  Blaster detection of the Titus games, the PS/2 mouse and keyboard in Blood.
-- **The fork's VGA corrections and the Audio Boost fix of release 18 are in the stock core
-  now,** as upstream merged them.
-- **The fork's own parts work as before:** every native mode on the analog port and over direct
-  video, the TV output, the Gravis UltraSound. Nothing in the settings resets, and the boot ROMs
-  are those of upstream's 20261211 release, unchanged.
+- **A faster CPU again, from upstream z486 20261228,** and no SDRAM module needed: the main
+  memory has moved into the DE10-Nano's own DDR3. Upstream's figures against 20261222: Quake
+  18.2 frames a second (16.8), Doom 54.5 (48.6), 3DBench 132.8 (106.2).
+- **Beneath a Steel Sky and BattleTech: The Crescent Hawk's Revenge start again.** Release 21
+  had inherited a Sound Blaster fault from upstream that stopped both; upstream fixed it.
+- **The Gravis UltraSound reads its samples from a cache.** The card now shares the DDR3 with the
+  CPU's main memory, so it keeps the samples it plays in block RAM and fetches them ahead, and
+  its voices hardly ever wait for the memory. Second Reality's music plays frame for frame as on
+  ao486.
+- **Two fixes for the native picture, by flynnsbit:** the 320x200 hi-colour modes (10Dh, 10Eh)
+  showed the picture one pixel to the left, and a program that sets the CRTC's vertical
+  blanking end to 0 lost the picture's first line.
+- **Nothing in the settings resets,** and the boot ROMs are those of upstream's 20261211
+  release, as before.
 
 Every release is in [CHANGELOG.md](CHANGELOG.md).
 
@@ -54,8 +57,8 @@ Every release is in [CHANGELOG.md](CHANGELOG.md).
 
 **By hand.** Copy `z486nv_<date>.rbf` from the [Releases page](../../releases) to
 `/media/fat/_Computer`, next to the stock core if you keep one. Everything else is
-the stock core's: the boot ROMs and disk images in `/media/fat/games/Z486`, the SDRAM
-module, the MiSTer main version (see the upstream README at the end). Every build
+the stock core's: the boot ROMs and disk images in `/media/fat/games/Z486`, the MiSTer
+main version (see the upstream README at the end). Every build
 made along the way, with notes, is in [`builds/`](builds/BUILDS.md).
 
 **With update_all or the MiSTer Downloader.**
@@ -139,7 +142,7 @@ thread linked in the upstream README below); one that only the fork shows is our
 
 ## The project
 
-**Built on.** Release 21 is built on z486 20261222 (nand2mario main `9134617`). The CPU is upstream's,
+**Built on.** Release 22 is built on z486 20261228 (nand2mario main `272461a`). The CPU is upstream's,
 unchanged; the fork changes the video path and adds the sound card. Which upstream version
 each release was built on is in [CHANGELOG.md](CHANGELOG.md).
 
@@ -182,9 +185,12 @@ This fork exists because of other people's work:
   framework, the analog output path and the scaler integration, and **Till Harbaum**
   for the origins of the HPS interface.
 - **TEMLIB** for the ascal scaler, including the August 2026 fix this fork carries.
+- **flynnsbit** for the two native-picture fixes of release 22, found in his fork of this
+  one ([flynnsbit/z486_MiSTer](https://github.com/flynnsbit/z486_MiSTer)).
 - **xolod79** for the Gravis UltraSound: the GF1 chip model and its register glue
   come from the GUS branch of his ao486_MiSTer fork (since merged into MiSTer-devel's
-  ao486), and the GF1 file is his, unchanged.
+  ao486), and the GF1 file is his, with one output added in release 22 that tells a
+  voice's memory read from the others.
 - SciTech's VBETEST, the DOSBox-X project and the CRT Terminator SCROLL tool did the
   measuring and the reference work during testing.
 

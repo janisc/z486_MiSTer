@@ -1,0 +1,2 @@
+a7d978b7d71b32a0a375aeed8a664f6d30790303
+exp/rel22-vga (production profile 90/45 MHz, fitter seed 3 of the sweep of 2026-12-29, three processors, compiled 2026-12-29): upstream z486 20261228 merged into release 21, the Gravis UltraSound's sample cache in No wait mode, flynnsbit's two native-picture fixes = release 22 (z486nv_20261229). clk_sys -4.814 / TNS -15,553, pll_hdmi +0.010, clk_soc +0.319, h2f_user0_clk +1.189, dot clock +1.911, hold +0.150, 40,209 ALMs, dot-clock counter at PLLOUTPUTCOUNTER_X89_Y5_N1.

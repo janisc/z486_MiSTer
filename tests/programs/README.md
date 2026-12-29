@@ -61,6 +61,7 @@ The card is expected at 240h, IRQ 7, DMA 7 (`ULTRASND=240,7,7,7,7`).
 | `GUSMEM` | 64 KB written and read back through the DRAM port, fast and slow. |
 | `GUSDMA` | Card memory read back to the PC over DMA. |
 | `GUSSVGA` | The card's voices, the SVGA picture memory and the picture fetch all at work together. On z486 they share one memory port. |
+| `GUSDIAG` | Test builds of this fork only (built with `Z486NV_GUS_DIAG`; a release has no such ports): how long the card's chip clock waited for its sample memory, whether it fell behind, and how the sample cache did. `C` clears the counters. |
 
 ### Sound
 

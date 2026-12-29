@@ -68,8 +68,8 @@ flipping is tear-free on the analog output. SciTech's VBETEST (in the SDD 5.3a
 package) exercises all of this and is the fork's regression suite for the SVGA
 framebuffer modes.
 
-The Gravis UltraSound is xolod79's GF1 model (`src/soc/sound/gus/gf1.v`, unchanged)
-with a new wrapper around it. The model treats the chip's 9.88 MHz clock as a signal
+The Gravis UltraSound is xolod79's GF1 model (`src/soc/sound/gus/gf1.v`, unchanged up to
+release 21, one output added in release 22) with a new wrapper around it. The model treats the chip's 9.88 MHz clock as a signal
 it samples, so the wrapper generates that clock and holds it while the sample memory
 answers; the memory can then be anything with a request and an acknowledge, here a
 third master on the DDR3 port next to the framebuffer paths. The chip never notices
@@ -95,6 +95,43 @@ it shares with the line fetcher and the CPU's framebuffer path. A bridge in `sys
 the memory requests between them in the pattern upstream uses for DMA: a request is sampled once
 per `clk_soc` cycle, the answer is held until `clk_soc` has seen it.
 [GUS.md](GUS.md) has what that does to the chip clock.
+
+## The main memory in the DDR3 since release 22
+
+Upstream z486 20261228 moves the CPU's main memory from the SDRAM module into the HPS DDR3,
+behind its `ddr3_guest_backend`, and no SDRAM module is needed any more. The fork's own users of
+the DDR3 (the boot loader, the CPU's path into the SVGA framebuffer, the line fetcher of the
+native SVGA picture, and the Gravis UltraSound's sample memory at 3E00_0000h) share one port as
+before; that port is now the backend's pass-through, which takes one request at a time and
+serves it between the CPU's own memory traffic. Two things follow:
+
+- **The line fetcher claims the port before it waits for it** (`system.sv`): the backend shows
+  busy whenever the CPU is at work and gives way only to a request that is already being held.
+- **The Gravis UltraSound reads its samples through a cache** (`gus_ddr.sv`): a voice read can
+  meet the CPU's traffic on the port, so the adapter keeps 8 KB of samples in block RAM, fetches
+  each voice's next word ahead of time, and lets a voice wait at most 2 microseconds.
+  [GUS.md](GUS.md) has the details and the measurements.
+
+Two fixes of release 22 come from flynnsbit's fork of this one, each checked here on a capture
+of the direct-video output with `tests/programs/EDGECOLS`:
+
+- **The 320-wide hi-colour modes** (10Dh, 10Eh) halve the dot clock, as mode 13h does, so each
+  pixel lasts two of the raster's pixel enables. The line fetcher (`svga_linebuf.sv`) moved on
+  to the next pixel after the first of the two, and the picture came out one pixel to the left:
+  the first column never appeared, and the last one showed what follows the line. It now moves
+  on after the second (`tests/tb_svga_linebuf_dotdiv.sv` checks every enable of a line).
+- **A vertical blanking end of 0** (CRTC register 16h): when the blanking runs past the end of the
+  frame, the VGA block (`vga.v`, upstream's file) ends it at the horizontal sync of the line whose
+  number matches register 16h, which leaves that line blank; with 0 the picture's first line was
+  lost. No wrap-around is set when the register is 0.
+
+The release also brings compile-time switches in the framework's `MISTER_DISABLE_*` manner, for
+builds that need room or a test feature (a release build sets none): `Z486NV_NO_GUS` leaves out
+the Gravis UltraSound and its menu lines, `Z486NV_NO_TV15` the 15 kHz TV output, and
+`Z486NV_NO_NATIVE_FB` the line fetcher, so the SVGA framebuffer modes reach the analog port
+through the scaler as on ao486. `Z486NV_GUS_DIAG` adds the GUS's counters, its ports 2DEh/2DFh
+(read by `tests/programs/GUSDIAG`) and a menu switch between three ways of reading the sample
+memory. A switch only removes or adds logic; with none set the design is the release's.
 
 ## Corrections to the VGA model (release 18)
 
