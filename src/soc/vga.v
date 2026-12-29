@@ -2143,10 +2143,12 @@ always @(posedge clk_vga) if (render_ce) begin
 end
 
 // Vertical Blanking Wraparound (when vbe happens in the next frame (blanking lines at the top of the next frame))
+// Note: crtc_vertical_blanking_end == 8'd0 means blanking ends at scanline 0 (the wrap from vert_last_cnt to 0),
+// e.g. S3 Vision864 640x480@75Hz (CR06=0xF3 VT=500, CR15=0xE0, CR16=0x00), so row 0 is active, not blanked.
 reg vgaprep_vert_blank_wraparound;
 always @(posedge clk_vga) if (render_ce) begin
 	if (vgaprep_dot_timing) if (hss) begin
-		if      (~vbe && vgaprep_vert_blank_no_wraparound && vert_last_cnt)      vgaprep_vert_blank_wraparound <= 1'b1;
+		if      (~vbe && (crtc_vertical_blanking_end != 8'd0) && vgaprep_vert_blank_no_wraparound && vert_last_cnt)      vgaprep_vert_blank_wraparound <= 1'b1;
 		else if ( vbe && vgaprep_vert_blank_wraparound)                          vgaprep_vert_blank_wraparound <= 1'b0;
 	end
 end
