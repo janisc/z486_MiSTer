@@ -35,6 +35,7 @@ core's shared folder if it has one.
 | `LINES4` | Four one-dot lines at each side edge, in text, 320x200 and 640x480: does a display or a scaler show the whole width? | VGA |
 | `LINES4.IMG` | The same as a bootable floppy image; the boot sector is the whole program, no DOS needed. | VGA |
 | `FIRSTDOT` | Is the first column of an 800x600 picture on the screen? Modes 102h and 103h. | VBE |
+| `EDGECOLS` | Four one-pixel lines at each side edge of any VESA mode (default 10Eh, 320x200 with 16 bits): are the first and the last column on the screen? `Z` also sets CRTC 16h to 0: is the top row still whole? | VBE, 386 |
 | `RANGE` | Which part of 0..255 reaches the screen: tells a full-range video path from a limited one (a DAC, a scaler, a capture device). | VBE with 24 or 16 bits, 386 |
 
 ### What the VGA and the SVGA do
