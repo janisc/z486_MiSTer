@@ -1,13 +1,105 @@
-// Testbench for the GUS wrapper with its sample memory behind a slow port (gus.sv + gus_ddr.sv
-// around xolod79's gf1.v): the DRAM poke and peek registers must work through a memory model
-// with random waitrequest and random read latency, and the chip clock must keep its nominal
-// rate on average while it waits for the memory.
+// Testbench for the GUS wrapper with its sample memory in the SDRAM module, as the core has it since
+// release 22: gus.sv around xolod79's gf1.v on the SoC clock, the clock bridge of system.sv, and
+// gus_sdram.sv with ao486's controller (gus_sdram_ctrl.sv) on the system clock at twice the rate,
+// against a model of an MT48LC16M16 with board delays. The DRAM poke and peek registers, DMA
+// uploads and quick accesses with voices playing must all read back right, the bytes must sit where
+// the chip's address says, the SDRAM must be refreshed in time, and the chip clock must keep its
+// nominal rate.
 //
 //   python3 gus_sim_prep.py ../src/soc/sound/gus/gf1.v /tmp/gf1_sim.v
-//   iverilog -g2012 -o /tmp/gus.vvp tb_gus.sv ../src/soc/sound/gus/gus.sv ../src/soc/sound/gus/gus_ddr.sv /tmp/gf1_sim.v
+//   python3 gus_sdram_sim_prep.py ../src/soc/sound/gus/gus_sdram_ctrl.sv /tmp/gus_sdram_ctrl_sim.sv
+//   iverilog -g2012 -o /tmp/gus.vvp tb_gus.sv ../src/soc/sound/gus/gus.sv ../src/soc/sound/gus/gus_sdram.sv \
+//       /tmp/gus_sdram_ctrl_sim.sv /tmp/gf1_sim.v
 //   vvp /tmp/gus.vvp
-// At the SoC clock: add -P tb_gus.CLK_RATE=45000000 to the iverilog line.
+// CLK_RATE is the GUS clock (45 MHz on the core); the SDRAM runs at twice that (-P tb_gus.CLK_RATE=...).
 `timescale 1ns/1ps
+
+// behavioural stand-in for Intel's altddio_out (the SDRAM clock output of gus_sdram_ctrl.sv): datain_h
+// after the rising edge of outclock, datain_l after the falling one
+module altddio_out #(
+	parameter extend_oe_disable = "OFF", parameter intended_device_family = "Cyclone V",
+	parameter invert_output = "OFF", parameter lpm_hint = "UNUSED", parameter lpm_type = "altddio_out",
+	parameter oe_reg = "UNREGISTERED", parameter power_up_high = "OFF", parameter width = 1
+)(
+	input  [width-1:0] datain_h, input [width-1:0] datain_l, input outclock,
+	output [width-1:0] dataout,
+	input aclr, input aset, input oe, input outclocken, input sclr, input sset
+);
+	assign dataout = outclock ? datain_h : datain_l;
+endmodule
+
+// MT48LC16M16A2 as gus_sdram_ctrl.sv drives it (single accesses with auto-precharge, CAS latency 2,
+// burst length 1), behind the board: the chip sees the clock TCLK ns late, drives read data TAC ns
+// after the clock edge before the one where it is due and holds it TOH ns after that edge, and the
+// data reaches the FPGA TDQ ns later. Only the GUS's megabyte is stored (bank 0, columns 0-63);
+// anything else, and any command out of order, is counted as a protocol error.
+module sdram_model #(parameter real TCLK = 3.0, TAC = 5.4, TOH = 2.7, TDQ = 2.0)
+(
+	input        clk, input cke, input [12:0] a, input [1:0] ba, inout [15:0] dq,
+	input        dqml, input dqmh, input ncs, input ncas, input nras, input nwe
+);
+	reg  [15:0] mem [0:524287];
+	reg  [12:0] row [0:3];
+	reg   [3:0] open = 0;
+	reg  [11:0] mode = 12'hFFF;
+	integer     errors = 0, refreshes = 0, reads = 0, writes = 0;
+	real        last_ref = 0, ref_gap_max = 0;
+	wire        sclk;
+	assign #(TCLK) sclk = clk;
+	reg  [15:0] dq_out = 0;
+	reg         dq_oe = 0;
+	wire [15:0] dq_out_d;
+	wire        dq_oe_d;
+	assign #(TDQ) dq_out_d = dq_out;
+	assign #(TDQ) dq_oe_d  = dq_oe;
+	assign dq = dq_oe_d ? dq_out_d : 16'hzzzz;
+	integer k;
+	initial for (k = 0; k < 524288; k = k + 1) mem[k] = k[15:0] ^ 16'hA5C3;
+	wire [2:0] cmd = {nras, ncas, nwe};
+	reg  [18:0] idx;
+	task bad(input [8*48-1:0] what); begin errors = errors + 1; if (errors <= 5) $display("  SDRAM model: %0s at %0t", what, $time); end endtask
+	always @(posedge sclk) if (cke && !ncs) begin
+		case (cmd)
+			3'b011: begin                                              // ACTIVE
+				if (open[ba]) bad("ACTIVE to an open bank");
+				open[ba] <= 1'b1; row[ba] <= a;
+			end
+			3'b101, 3'b100: begin                                      // READ, WRITE (A10 = auto-precharge)
+				if (!open[ba]) bad("READ/WRITE to a closed bank");
+				if (ba != 0 || a[8:6] != 0) bad("access outside the GUS's megabyte");
+				if (!a[10]) bad("no auto-precharge");
+				if (mode[6:4] != 3'd2 || mode[2:0] != 3'd0) bad("mode register not CL2 / BL1");
+				open[ba] <= 1'b0;
+				idx = {a[5:0], row[ba]};
+				if (cmd == 3'b100) begin
+					writes = writes + 1;
+					if (!dqml) mem[idx][7:0]  <= dq[7:0];
+					if (!dqmh) mem[idx][15:8] <= dq[15:8];
+				end
+				else begin
+					reads = reads + 1;
+					fork : rd
+						reg [15:0] d;
+						d = mem[idx];
+						begin
+							@(posedge sclk); #(TAC) begin dq_out = d; dq_oe = 1'b1; end
+							@(posedge sclk); #(TOH) dq_oe = 1'b0;
+						end
+					join_none
+				end
+			end
+			3'b010: open <= a[10] ? 4'd0 : (open & ~(4'd1 << ba));   // PRECHARGE
+			3'b001: begin                                              // AUTO REFRESH
+				if (|open) bad("REFRESH with a bank open");
+				refreshes = refreshes + 1;
+				if (last_ref > 0 && $realtime - last_ref > ref_gap_max) ref_gap_max = $realtime - last_ref;
+				last_ref = $realtime;
+			end
+			3'b000: mode <= a[11:0];                                   // LOAD MODE
+			default: ;
+		endcase
+	end
+endmodule
 
 // behavioural stand-in for the altsyncram of gus_spram.v: registered address, unregistered
 // output, new data on a read during a write
@@ -31,13 +123,14 @@ module spram #(parameter addr_width = 8, parameter data_width = 8)
 endmodule
 
 module tb_gus #(
-	parameter CLK_RATE = 85_000_000,  // 45_000_000: the GUS on clk_soc since z486 20261222 (iverilog -P tb_gus.CLK_RATE=...)
-	parameter MODE     = 0            // gus_ddr: 0 cache, voice reads never wait; 1 cache, misses wait; 2 release 21
+	parameter CLK_RATE = 45_000_000   // the GUS on clk_soc; the SDRAM on clk_sys at twice the rate
 );
 localparam real CLK_PERIOD = 1000000000.0 / CLK_RATE;   // ns
 
-reg clk = 0;
+reg clk = 0;                          // clk_soc
+reg clk_sys = 0;
 always #(CLK_PERIOD/2.0) clk = ~clk;
+always #(CLK_PERIOD/4.0) clk_sys = ~clk_sys;
 
 reg reset = 1;
 reg enable = 0;
@@ -147,9 +240,6 @@ wire [15:0] mem_wdata, mem_rdata;
 wire [15:0] audio_l, audio_r;
 wire        irq;
 
-wire  [47:0] gdiag;
-wire  [23:0] c_hits, c_late, c_ddr;
-wire        mem_voice;
 gus #(.CLK_RATE(CLK_RATE)) dut
 (
 	.clk(clk), .reset(reset), .enable(enable),
@@ -158,77 +248,67 @@ gus #(.CLK_RATE(CLK_RATE)) dut
 	.gus_cs(gus_cs), .fm_cs(fm_cs), .write(io_write), .read(io_read), .io_wait(io_wait),
 	.dma_req(dma_req), .dma_ack(dack), .dma_tc(dtc), .dma_readdata(dma_rd), .dma_writedata(),
 	.irq(irq), .audio_l(audio_l), .audio_r(audio_r),
-	.mem_req(mem_req), .mem_voice(mem_voice), .mem_we(mem_we), .mem_word(mem_word), .mem_addr(mem_addr),
-	.mem_wdata(mem_wdata), .mem_rdata(mem_rdata), .mem_ack(mem_ack),
-	.diag_clear(1'b0), .diag_freeze(1'b0), .diag(gdiag)
-);
-
-wire        active, ddr_rd, ddr_we;
-wire [28:0] ddr_addr;
-wire [63:0] ddr_din;
-wire  [7:0] ddr_be;
-reg         ddr_busy = 0;
-reg  [63:0] ddr_dout = 0;
-reg         ddr_dout_ready = 0;
-
-gus_ddr mem
-(
-	.clk(clk), .reset(reset),
 	.mem_req(mem_req), .mem_we(mem_we), .mem_word(mem_word), .mem_addr(mem_addr),
-	.mem_wdata(mem_wdata), .mem_rdata(mem_rdata), .mem_ack(mem_ack),
-	.start_ok(1'b1), .active(active),
-	.ddr_addr(ddr_addr), .ddr_rd(ddr_rd), .ddr_we(ddr_we), .ddr_din(ddr_din), .ddr_be(ddr_be),
-	.ddr_busy(ddr_busy), .ddr_dout(ddr_dout), .ddr_dout_ready(ddr_dout_ready),
-	.mode(MODE[1:0]), .mem_voice(mem_voice),
-	.diag_clear(1'b0), .diag_freeze(1'b0), .diag_hits(c_hits), .diag_late(c_late), .diag_ddr(c_ddr)
+	.mem_wdata(mem_wdata), .mem_rdata(mem_rdata), .mem_ack(mem_ack)
 );
 
-// ---------------------------------------------------------------- DDR3 model: waitrequest and latency at random
-localparam [28:0] BASE = {4'h3, 8'hE0, 17'd0};
-reg [63:0] ddr [0:131071];
-integer    busy_pct = 0, lat_max = 1;
-integer    rd_count = 0, wr_count = 0, req_count = 0;
-integer    resp_cnt = 0;
-integer    blk_len = 0, blk_period = 2700, blk_cnt = 0;   // port unavailable for blk_len clocks out of blk_period
-reg [16:0] resp_idx = 0;
-reg        resp_pending = 0;
-integer    j;
-initial for (j = 0; j < 131072; j = j + 1) ddr[j] = 64'hDEADBEEF_0BADF00D ^ {j[15:0], j[15:0], j[15:0], j[15:0]};
-
-always @(posedge clk) begin
-	blk_cnt        <= (blk_cnt + 1 >= blk_period) ? 0 : blk_cnt + 1;
-	ddr_busy       <= (($urandom % 100) < busy_pct) || (blk_cnt < blk_len);
-	ddr_dout_ready <= 0;
-	if ((ddr_rd | ddr_we) && (ddr_addr[28:17] != BASE[28:17])) begin
-		$display("FAIL: access outside the megabyte, address %h", ddr_addr); $finish;
-	end
-	if (ddr_rd & ddr_we) begin $display("FAIL: read and write together"); $finish; end
-	if (ddr_rd & ~ddr_busy) begin
-		if (resp_pending) begin $display("FAIL: second read before the first answer"); $finish; end
-		resp_pending <= 1;
-		resp_idx     <= ddr_addr[16:0];
-		resp_cnt     <= 1 + ($urandom % lat_max);
-		rd_count     <= rd_count + 1;
-	end
-	if (ddr_we & ~ddr_busy) begin
-		for (j = 0; j < 8; j = j + 1)
-			if (ddr_be[j]) ddr[ddr_addr[16:0]][j*8 +: 8] <= ddr_din[j*8 +: 8];
-		wr_count <= wr_count + 1;
-	end
-	if (resp_pending) begin
-		if (resp_cnt <= 1) begin
-			ddr_dout       <= ddr[resp_idx];
-			ddr_dout_ready <= 1;
-			resp_pending   <= 0;
+// the clock bridge of system.sv (g_gus): soc_ph is 1 during the clk_sys cycle that ends at a clk_soc edge
+reg  soc_tg = 0, soc_tg_cpu = 0;
+always @(posedge clk) soc_tg <= ~soc_tg;
+always @(posedge clk_sys) soc_tg_cpu <= soc_tg;
+wire soc_ph = (soc_tg == soc_tg_cpu);
+reg         req_sys = 0, ack_hold = 0;
+reg  [15:0] rdata_hold = 0;
+wire        sd_ack;
+wire [15:0] sd_rdata;
+always @(posedge clk_sys) begin
+	if (reset) begin
+		req_sys  <= 0;
+		ack_hold <= 0;
+	end else begin
+		if (soc_ph) ack_hold <= 0;
+		if (soc_ph && mem_req && !req_sys && !ack_hold) req_sys <= 1;
+		if (sd_ack) begin
+			req_sys    <= 0;
+			ack_hold   <= 1;
+			rdata_hold <= sd_rdata;
 		end
-		else resp_cnt <= resp_cnt - 1;
 	end
 end
+assign mem_ack   = ack_hold;
+assign mem_rdata = rdata_hold;
 
+wire        SDRAM_CLK, SDRAM_CKE, SDRAM_DQML, SDRAM_DQMH, SDRAM_nCS, SDRAM_nCAS, SDRAM_nRAS, SDRAM_nWE;
+wire [12:0] SDRAM_A;
+wire  [1:0] SDRAM_BA;
+wire [15:0] SDRAM_DQ;
+reg         sd_init = 1;
+gus_sdram #(.CYCLES_PER_REFRESH(2 * CLK_RATE / 270_000)) mem
+(
+	.clk(clk_sys), .init(sd_init),
+	.mem_req(req_sys), .mem_we(mem_we), .mem_word(mem_word), .mem_addr(mem_addr),
+	.mem_wdata(mem_wdata), .mem_rdata(sd_rdata), .mem_ack(sd_ack),
+	.SDRAM_CLK(SDRAM_CLK), .SDRAM_CKE(SDRAM_CKE), .SDRAM_A(SDRAM_A), .SDRAM_BA(SDRAM_BA), .SDRAM_DQ(SDRAM_DQ),
+	.SDRAM_DQML(SDRAM_DQML), .SDRAM_DQMH(SDRAM_DQMH), .SDRAM_nCS(SDRAM_nCS), .SDRAM_nCAS(SDRAM_nCAS),
+	.SDRAM_nRAS(SDRAM_nRAS), .SDRAM_nWE(SDRAM_nWE)
+);
+sdram_model chip
+(
+	.clk(SDRAM_CLK), .cke(SDRAM_CKE), .a(SDRAM_A), .ba(SDRAM_BA), .dq(SDRAM_DQ), .dqml(SDRAM_DQML),
+	.dqmh(SDRAM_DQMH), .ncs(SDRAM_nCS), .ncas(SDRAM_nCAS), .nras(SDRAM_nRAS), .nwe(SDRAM_nWE)
+);
+
+// the longest wait of the chip clock for the memory, in GUS clocks
+integer    req_count = 0, wait_cur = 0, mem_wait_max = 0;
 reg mem_req_d = 0;
 always @(posedge clk) begin
 	mem_req_d <= mem_req;
 	if (mem_req & ~mem_req_d) req_count <= req_count + 1;
+	if (mem_req) begin
+		wait_cur <= wait_cur + 1;
+		if (wait_cur + 1 > mem_wait_max) mem_wait_max <= wait_cur + 1;
+	end
+	else wait_cur <= 0;
 end
 
 // ---------------------------------------------------------------- chip clock rate
@@ -278,11 +358,9 @@ reg  [7:0] st41, st246;
 
 // GF1 DMA upload as the Gravis SDK does it on a 16-bit channel with 8-bit samples: reg 42h =
 // DMA address, reg 41h = control (enable, 16-bit channel, terminal count interrupt)
-task dma_upload(input integer pct, input integer lat, input [15:0] reg42, input integer words, input [7:0] salt);
+task dma_upload(input [15:0] reg42, input integer words, input [7:0] salt);
 	reg [19:0] lin;
 begin
-	busy_pct = pct;
-	lat_max  = lat;
 	for (n = 0; n < words; n = n + 1) dma_pattern[n] = {8'(2*n+1) ^ salt, 8'(2*n) ^ salt};
 	dma_idx = 0; dma_words_done = 0;
 	io_wr(16'h240, 8'h08);                 // mix control: enable the IRQ/DMA latches
@@ -296,16 +374,16 @@ begin
 	while (!irq && guard < 400000) begin @(posedge clk); guard = guard + 1; end
 	if (!irq) begin
 		errors = errors + 1;
-		$display("  DMA upload busy %0d%% latency <=%0d: NO INTERRUPT after %0d clocks; words taken %0d of %0d, drq %b",
-		         pct, lat, guard, dma_words_done, words, dma_req);
+		$display("  DMA upload of %0d words: NO INTERRUPT after %0d clocks; words taken %0d, drq %b",
+		         words, guard, dma_words_done, dma_req);
 	end
 	else begin
 		repeat (400) @(posedge clk);       // the last word is written after the terminal count
 		io_rd(16'h246, st246);
 		io_wr(16'h343, 8'h41);
 		io_rd(16'h345, st41);
-		$display("  DMA upload busy %0d%% latency <=%0d: interrupt after %0d clocks, words %0d, status 246h=%02h reg41h=%02h",
-		         pct, lat, guard, dma_words_done, st246, st41);
+		$display("  DMA upload of %0d words: interrupt after %0d clocks, words %0d, status 246h=%02h reg41h=%02h",
+		         words, guard, dma_words_done, st246, st41);
 		if (!st246[7] || !st41[6]) begin errors = errors + 1; $display("  status bits wrong"); end
 	end
 	io_wr(16'h343, 8'h41);
@@ -329,10 +407,8 @@ reg  [7:0] tv [0:11];
 integer    t0_tr;
 real       t0, t1, rate;
 
-task run_pass(input integer pct, input integer lat, input [7:0] salt);
+task run_pass(input [7:0] salt);
 begin
-	busy_pct = pct;
-	lat_max  = lat;
 	for (n = 0; n < 12; n = n + 1) poke(ta[n], tv[n] ^ salt);
 	for (n = 0; n < 12; n = n + 1) begin
 		peek(ta[n], v);
@@ -341,24 +417,24 @@ begin
 			$display("  MISMATCH at %05h: read %02h, expected %02h", ta[n], v, tv[n] ^ salt);
 		end
 	end
-	// the bytes must sit where the chip's address says, in the 64-bit words of the model. The GF1
-	// presents an 8-bit access as {a[19:18], a[16:8], a[17], a[7:0]} (its DRAM row/column wiring).
+	// the bytes must sit where the chip's address says, in the 16-bit words of the SDRAM (low byte =
+	// even address). The GF1 presents an 8-bit access as {a[19:18], a[16:8], a[17], a[7:0]} (its DRAM
+	// row/column wiring); the controller's word address is that address's bits 19:1.
 	for (n = 0; n < 12; n = n + 1) begin
 		pa = {ta[n][19:18], ta[n][16:8], ta[n][17], ta[n][7:0]};
-		if (ddr[pa[19:3]][pa[2:0]*8 +: 8] !== (tv[n] ^ salt)) begin
+		if (chip.mem[pa[19:1]][pa[0]*8 +: 8] !== (tv[n] ^ salt)) begin
 			errors = errors + 1;
-			$display("  WRONG PLACE for %05h (chip address %05h): memory holds %02h", ta[n], pa, ddr[pa[19:3]][pa[2:0]*8 +: 8]);
+			$display("  WRONG PLACE for %05h (chip address %05h): memory holds %02h", ta[n], pa, chip.mem[pa[19:1]][pa[0]*8 +: 8]);
 		end
 	end
-	$display("pass busy %0d%% latency <=%0d: %0d errors so far, longest I/O wait %0d clocks", pct, lat, errors, wait_max);
+	$display("pass %02h: %0d errors so far, longest I/O wait %0d clocks", salt, errors, wait_max);
 end
 endtask
 
-// ---------------------------------------------------------------- accesses in quick succession while the memory is slow
+// ---------------------------------------------------------------- accesses in quick succession
 // What a tight upload or read-back loop does (address register, then the DRAM port), with voices
-// playing from different places (every voice slot is a real bus read) and with the port taken away
-// for a few hundred clocks once per video line, as the line fetcher of an SVGA mode does. The chip
-// clock stands still for all of that time; no access may be answered by the leftovers of the one before.
+// playing from different places (every voice slot is a memory read). No access may be answered by
+// the leftovers of the one before (the controller keeps the word read last).
 task gus_reg16(input [7:0] r, input [15:0] d);
 begin
 	io_wr(16'h343, r);
@@ -407,13 +483,12 @@ begin
 end
 endtask
 
-task quick_access(input integer voices, input integer blk, input integer gap, input [7:0] salt);
+task quick_access(input integer voices, input integer gap, input [7:0] salt);
 begin
-	busy_pct = 0; lat_max = 12; blk_len = 0; io_gap = gap;
+	io_gap = gap;
 	bad_peek = 0; bad_pair = 0; bad_poke = 0;
 	for (n = 0; n < 512; n = n + 1) poke(20'h40000 + n, pat(n, salt));
 	if (voices > 0) start_voices(voices);
-	blk_len = blk;
 
 	// read-back in a tight loop
 	io_wr(16'h343, 8'h44); io_wr(16'h345, 8'h04);
@@ -452,7 +527,6 @@ begin
 	// passes values between its clocked blocks with blocking assignments, which a simulator and
 	// the synthesised logic need not order alike. The hardware tool is the reference for those.)
 
-	blk_len = 0;
 	if (voices > 0) stop_voices;
 	for (n = 0; n < 1024; n = n + 1) begin
 		peek(20'hC0000 + n, v);
@@ -462,8 +536,8 @@ begin
 		end
 	end
 	io_gap = 0;
-	$display("quick accesses, %0d voices, port away %0d of %0d clocks, %0d clocks between accesses: read-back %0d wrong of 2048, poke+peek %0d of 1024, upload %0d of 1024",
-	         voices, blk, blk_period, gap, bad_peek, bad_pair, bad_poke);
+	$display("quick accesses, %0d voices, %0d clocks between accesses: read-back %0d wrong of 2048, poke+peek %0d of 1024, upload %0d of 1024",
+	         voices, gap, bad_peek, bad_pair, bad_poke);
 	errors = errors + bad_peek + bad_pair + bad_poke;
 end
 endtask
@@ -483,6 +557,7 @@ initial begin
 	ta[11] = 20'hFFFFF; tv[11] = 8'hC3;
 
 	repeat (20) @(posedge clk);
+	sd_init = 0;                     // the SDRAM's start-up (12,100 clocks of clk_sys) runs while the GF1 resets
 	reset = 0; enable = 1;
 	repeat (2000) @(posedge clk);
 
@@ -493,14 +568,11 @@ initial begin
 	repeat (4000) @(posedge clk);
 
 	if (!$test$plusargs("quick")) begin
-	run_pass(0, 1, 8'h00);       // ideal memory: answers in the next clock
-	run_pass(0, 12, 8'h11);      // DDR3-like latency
-	run_pass(30, 12, 8'h22);     // with waitrequest
-	run_pass(60, 40, 8'h33);     // a busy port
+	run_pass(8'h00);
+	run_pass(8'h11);
 
 	// register reads: what the bus sees one clock after the wait ends (z486's adapter) against
 	// the first clock without wait (ao486's bus)
-	busy_pct = 30; lat_max = 12;
 	io_wr(16'h342, 8'h00);                              // voice 0
 	io_wr(16'h343, 8'h8F); io_rd(16'h345, v); $display("read 8Fh (IRQ source) at 345h: late %02h, early %02h", v, early);
 	io_wr(16'h343, 8'h80); io_rd(16'h345, v); $display("read 80h (voice control) at 345h: late %02h, early %02h", v, early);
@@ -510,44 +582,37 @@ initial begin
 	io_wr(16'h343, 8'h4C); io_rd(16'h344, v); $display("read 4Ch at 344h: late %02h, early %02h", v, early);
 	io_rd(16'h246, v); $display("read 246h (IRQ status): late %02h, early %02h", v, early);
 
-	dma_upload(0, 1, 16'h0010, 16, 8'h00);
-	dma_upload(0, 12, 16'h0020, 16, 8'h40);
-	dma_upload(30, 12, 16'h0030, 16, 8'h80);
-	dma_upload(60, 40, 16'h0040, 16, 8'hC0);
+	dma_upload(16'h0010, 16, 8'h00);
+	dma_upload(16'h0020, 16, 8'h40);
 	$display("after the DMA uploads: %0d errors", errors);
 	end
 
-	// 40 clocks between accesses is what z486 manages in a tight loop; a line fetch takes 200 to 650
-	// clocks, depending on the mode
-	quick_access(0, 0, 40, 8'h00);        // card idle, port free
-	quick_access(14, 0, 40, 8'h10);       // voices playing
-	quick_access(0, 600, 40, 8'h20);      // an SVGA mode's line fetcher on the port
-	quick_access(14, 600, 40, 8'h30);     // both
-	quick_access(14, 250, 12, 8'h40);     // faster than the CPU can
+	// 40 clocks between accesses is what z486 manages in a tight loop
+	quick_access(0, 40, 8'h00);           // card idle
+	quick_access(14, 40, 8'h10);          // voices playing
+	quick_access(14, 12, 8'h40);          // faster than the CPU can
 
-	// a DMA upload while the voices play and the port is taken away once per line
+	// a DMA upload while the voices play
 	start_voices(14);
-	blk_len = 600;
-	dma_upload(0, 12, 16'h0050, 200, 8'h21);
-	blk_len = 0;
-	stop_voices;
-	$display("after the DMA upload on a busy port: %0d errors", errors);
+	dma_upload(16'h0050, 200, 8'h21);
+	$display("after the DMA upload with voices playing: %0d errors", errors);
 
-	// chip clock: nominal number of transitions per second while the memory is slow
-	busy_pct = 30; lat_max = 12;
+	// chip clock: nominal number of transitions per second, voices playing
 	t0 = $realtime; t0_tr = transitions;
 	repeat (CLK_RATE / 200) @(posedge clk);          // 5 ms
 	t1 = $realtime;
 	rate = (transitions - t0_tr) / ((t1 - t0) * 1.0e-9);
-	$display("chip clock: %0.0f transitions per second (nominal 19756800), memory requests %0d, bus reads %0d, bus writes %0d",
-	         rate, req_count, rd_count, wr_count);
+	stop_voices;
+	$display("chip clock: %0d transitions per second (nominal 19756800), memory requests %0d, SDRAM reads %0d, writes %0d",
+	         $rtoi(rate), req_count, chip.reads, chip.writes);
 	if (rate < 19756800.0 * 0.999 || rate > 19756800.0 * 1.001) begin
 		errors = errors + 1;
 		$display("  chip clock rate off");
 	end
-
-	$display("mode %0d: reads from the cache %0d, voice reads answered with silence %0d, reads from the DDR3 %0d; chip clock: transitions lost %0d, most owed %0d, longest wait %0d clocks",
-	         MODE, c_hits, c_late, c_ddr, gdiag[23:0], gdiag[31:24], gdiag[47:32]);
+	$display("longest wait of the chip clock for the memory: %0d GUS clocks; SDRAM refreshes %0d, longest gap %0d ns (7812 allowed); SDRAM protocol errors %0d",
+	         mem_wait_max, chip.refreshes, $rtoi(chip.ref_gap_max), chip.errors);
+	errors = errors + chip.errors;
+	if (chip.ref_gap_max > 7812.0) begin errors = errors + 1; $display("  refresh too far apart"); end
 	if (errors == 0) $display("PASS");
 	else $display("FAIL: %0d errors", errors);
 	$finish;

@@ -174,10 +174,7 @@ localparam CONF_STR = {
 	"P1oO,SB Swap L/R,Off,On;",
 	"P1OP,MT32 Volume Ctl,MIDI,Line-In;",
 `ifndef Z486NV_NO_GUS
-	"P1O[117],Gravis UltraSound,Off,On;",
-`ifdef Z486NV_GUS_DIAG
-	"P1O[116:115],GUS sample memory,No wait,Cache,Release 21;",   // test switch (gus_ddr.sv)
-`endif
+	"h3P1O[117],Gravis UltraSound,Off,On;",                        // only with an SDRAM module (its sample memory)
 `endif
 	"-;",
 	"P2,Hardware;",
@@ -354,7 +351,11 @@ wire [12:0] arx;
 wire [12:0] ary;
 wire        mt32_available;
 wire        mt32_newmode;
-wire [15:0] status_menumask = {13'd0, tv15_en, mt32_newmode, mt32_available};   // bit 2: the TV options show only in TV mode
+wire [15:0] sdram_sz;
+// The Gravis UltraSound's sample memory is the SDRAM module, as in ao486: without a module (Main reports its
+// size, 0 = none) the card is not there and its menu line is hidden.
+wire        sdram_present = |sdram_sz[1:0];
+wire [15:0] status_menumask = {12'd0, sdram_present, tv15_en, mt32_newmode, mt32_available};   // bit 2: the TV options show only in TV mode
 wire [127:0] status_in = 128'd0;
 wire        status_set = 1'b0;
 wire        info_req;
@@ -473,7 +474,6 @@ wire        ioctl_wait;
 wire        ioctl_upload;
 wire        ioctl_rd;
 wire [31:0] ioctl_file_ext;
-wire [15:0] sdram_sz;
 // Guest RAM resides in DE10-Nano HPS DDR3 (128 MiB window 0x2800_0000..0x2FFF_FFFF),
 // so all 16/32/64/128 MB OSD sizes are always available with no SDRAM daughterboard.
 wire [1:0] detected_ram_size = 2'd3;
@@ -971,17 +971,8 @@ ddr3_guest_backend #(
 	.ddram_we(DDRAM_WE)
 );
 
-// External SDRAM pins are unused (guest RAM is on 64-bit HPS DDR3).
-assign SDRAM_CKE  = 1'b0;
-assign SDRAM_A    = 13'd0;
-assign SDRAM_BA   = 2'd0;
-assign SDRAM_DQ   = 16'hZZZZ;
-assign SDRAM_DQML = 1'b1;
-assign SDRAM_DQMH = 1'b1;
-assign SDRAM_nCS  = 1'b1;
-assign SDRAM_nCAS = 1'b1;
-assign SDRAM_nRAS = 1'b1;
-assign SDRAM_nWE  = 1'b1;
+// The SDRAM module holds the Gravis UltraSound's sample memory (system.sv, gus_sdram.sv); guest RAM is on
+// the 64-bit HPS DDR3 since z486 20261228.
 
 // Stage quasi-static OSD control settings into clk_sys so hps_io (clk_soc)
 // never drives CPU/memory control cones across the 2:1 clock boundary.
@@ -1210,8 +1201,18 @@ system #(
 	.sample_opl_r        (sample_opl_r),
 	.sample_gus_l        (sample_gus_l),
 	.sample_gus_r        (sample_gus_r),
-	.gus_enable          (status[117]),  // OSD "Gravis UltraSound" (O[117])
-	.gus_mem_mode        (status[116:115]),  // OSD "GUS sample memory" (O[116:115], test builds)
+	.gus_enable          (status[117] & sdram_present),  // OSD "Gravis UltraSound" (O[117]), with an SDRAM module only
+	.SDRAM_CLK           (SDRAM_CLK),
+	.SDRAM_CKE           (SDRAM_CKE),
+	.SDRAM_A             (SDRAM_A),
+	.SDRAM_BA            (SDRAM_BA),
+	.SDRAM_DQ            (SDRAM_DQ),
+	.SDRAM_DQML          (SDRAM_DQML),
+	.SDRAM_DQMH          (SDRAM_DQMH),
+	.SDRAM_nCS           (SDRAM_nCS),
+	.SDRAM_nCAS          (SDRAM_nCAS),
+	.SDRAM_nRAS          (SDRAM_nRAS),
+	.SDRAM_nWE           (SDRAM_nWE),
 	.sound_fm_mode       (~status[60]),
 	.sound_cms_en        (1'b0),
 	.speaker_out         (speaker_out),
@@ -1708,7 +1709,6 @@ assign SD_MOSI       = 1'bz;
 assign SD_CS         = 1'bz;
 
 assign DDRAM_CLK     = clk_sys;
-assign SDRAM_CLK     = 1'b0;
 
 wire uart_midi_mode = (uart_mode != 8'd0);
 

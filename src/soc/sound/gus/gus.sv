@@ -49,18 +49,12 @@ module gus #(parameter CLK_RATE = 85_000_000)
 	// the byte at mem_addr, taken from mem_wdata[7:0]. A read returns the 16-bit word that
 	// contains the byte (low byte = even address).
 	output        mem_req,
-	output        mem_voice,      // the request is a voice read: its data may come late or not at all
 	output        mem_we,
 	output        mem_word,
 	output [19:0] mem_addr,
 	output [15:0] mem_wdata,
 	input  [15:0] mem_rdata,
-	input         mem_ack,
-
-	// test tools (ports 2DEh/2DFh in system.sv): how the chip clock fares against the memory's latency
-	input         diag_clear,
-	input         diag_freeze,    // the counters hold still while the test tool reads them
-	output [47:0] diag            // {longest wait, most transitions owed, transitions lost}
+	input         mem_ack
 );
 
 //------------------------------------------------------------------------------ chip clock
@@ -101,7 +95,6 @@ reg  [15:0] DRAM_i;
 wire        word;
 wire        dram_access;
 wire        dram_we;
-wire        dram_voice;
 
 // One request per access: the chip clock stands still from the moment the model raises
 // dram_access until the memory has answered, so address and data are stable throughout.
@@ -109,7 +102,6 @@ reg served;
 assign stall     = dram_access & ~served;
 assign mem_req   = stall & enable;
 assign mem_we    = dram_we;
-assign mem_voice = dram_voice;
 assign mem_word  = word;
 assign mem_addr  = dram_addr;
 assign mem_wdata = DRAM_o;
@@ -122,35 +114,6 @@ always @(posedge clk) begin
 		if (~dram_we) DRAM_i <= mem_rdata;
 	end
 end
-
-//------------------------------------------------------------------------------ diagnostics
-
-// Counted on this clock, cleared by diag_clear, held by diag_freeze. A transition is lost when one falls due
-// while the debt counter is full (a wait longer than 255 transitions, about 13 us): the chip then runs behind for
-// good.
-`ifdef Z486NV_GUS_DIAG
-reg [23:0] d_lost = 0;          // transitions lost
-reg  [7:0] d_owed_max = 0;      // the largest debt seen
-reg [15:0] d_wait_max = 0;      // the longest single wait for memory, in cycles
-reg [15:0] d_wait_cur = 0;
-always @(posedge clk) begin
-	if (diag_clear) begin
-		d_lost <= 0; d_owed_max <= 0; d_wait_max <= 0; d_wait_cur <= 0;
-	end
-	else if (~diag_freeze) begin
-		if (tick & ~deliver & (&owed) & ~&d_lost) d_lost <= d_lost + 1'd1;
-		if (owed > d_owed_max) d_owed_max <= owed;
-		if (mem_req) begin
-			if (~&d_wait_cur) d_wait_cur <= d_wait_cur + 1'd1;
-			if (d_wait_cur >= d_wait_max) d_wait_max <= d_wait_cur + {15'd0, ~&d_wait_cur};
-		end
-		else d_wait_cur <= 0;
-	end
-end
-assign diag = {d_wait_max, d_owed_max, d_lost};
-`else
-assign diag = 48'd0;
-`endif
 
 //------------------------------------------------------------------------------ registers
 
@@ -223,7 +186,6 @@ gf1 gf1 (
 	.dram_word     (word),
 	.dram_addr     (dram_addr),
 	.dram_refresh  (),
-	.dram_voice    (dram_voice),
 	.DRAM_DATA_i   (DRAM_i),
 	.DRAM_DATA_o   (DRAM_o),
 	.dram_we       (dram_we),

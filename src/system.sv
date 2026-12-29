@@ -203,8 +203,19 @@ module system (
 	output [15:0] sample_opl_r,
 	output [15:0] sample_gus_l,
 	output [15:0] sample_gus_r,
-	input         gus_enable,		// Gravis UltraSound present: 240h/340h, IRQ 7, DMA 7
-	input   [1:0] gus_mem_mode,	// GUS sample memory (test switch): 0 no wait, 1 cache, 2 release 21's way (gus_ddr.sv)
+	input         gus_enable,		// Gravis UltraSound present: 240h/340h, IRQ 7, DMA 7 (needs the SDRAM module)
+	// the SDRAM module: the Gravis UltraSound's sample memory, as in ao486 (gus_sdram.sv)
+	output        SDRAM_CLK,
+	output        SDRAM_CKE,
+	output [12:0] SDRAM_A,
+	output  [1:0] SDRAM_BA,
+	inout  [15:0] SDRAM_DQ,
+	output        SDRAM_DQML,
+	output        SDRAM_DQMH,
+	output        SDRAM_nCS,
+	output        SDRAM_nCAS,
+	output        SDRAM_nRAS,
+	output        SDRAM_nWE,
 	input         sound_fm_mode,	// 0 = OPL2, 1 = OPL3
 	input         sound_cms_en,	    // Creative CM-S music enable
 
@@ -287,7 +298,7 @@ parameter ENABLE_SHARED_MAILBOX = 1'b0; // MiSTer enables its live HPS DDR mailb
 parameter VGA_USE_URAM = 1'b0;
 parameter VGA_ONDEMAND_SCANOUT = 1'b0;
 parameter ENABLE_VOODOO = 1'b0;
-parameter ENABLE_GUS = 1'b0;      // Gravis UltraSound (proof of concept; sample memory in the DDR3)
+parameter ENABLE_GUS = 1'b0;      // Gravis UltraSound (sample memory in the SDRAM module, as in ao486)
 parameter bit ENABLE_HW_DEBUG = 1'b0;
 localparam [6:0] CPU_CLOCK_MHZ = SYS_FREQ / 1_000_000;
 localparam integer SOC_FREQ    = SPLIT_SOC_CLK ? (SYS_FREQ / 2) : SYS_FREQ;
@@ -467,11 +478,6 @@ wire        gus_wait;
 wire        gus_irq;
 wire        dma_gus_req, dma_gus_ack, dma_gus_tc;
 wire [15:0] dma_gus_readdata, dma_gus_writedata;
-wire        gus_active;
-wire [28:0] gus_ddram_addr;
-wire        gus_ddram_rd, gus_ddram_we;
-wire [63:0] gus_ddram_din;
-wire  [7:0] gus_ddram_be;
 
 reg         uart1_cs;
 reg         uart2_cs;
@@ -486,14 +492,6 @@ reg         dotstat_cs;         // port 2D8h: dot-clock PLL status (read only, t
 reg         dotstat2_cs;        // port 2D9h: output-stage re-centring count
 reg         dotdbg_cs;          // ports 2DAh-2DDh: DPRIO read-back bytes
 reg   [1:0] dotdbg_idx;
-reg         gusdiag_idx_cs;     // port 2DEh: GUS diagnostics, byte index (write; read back)
-reg         gusdiag_dat_cs;     // port 2DFh: GUS diagnostics, the byte at the index (read); command (write)
-reg   [4:0] gusdiag_idx = 5'd0;
-reg         gusdiag_clear = 1'b0;
-reg         gusdiag_freeze = 1'b0;
-wire  [47:0] gus_diag;
-wire  [23:0] gus_diag_hits, gus_diag_late, gus_diag_ddr;
-wire [159:0] gusdiag_bytes = {24'd0, gus_diag_ddr, gus_diag_late, gus_diag_hits, 8'h5A, 5'd0, gus_mem_mode, gus_on, gus_diag};
 wire        x87_ferr;           // z486 FERR#: unmasked x87 error pending
 reg         x87_ferr_d;
 reg         x87_ignne;
@@ -889,7 +887,7 @@ main_memory #(.ENABLE_SHARED_MAILBOX(ENABLE_SHARED_MAILBOX)) main_memory (
 	.fb_ddram_we          (fb_ddram_we),
 	.fb_ddram_rd          (fb_ddram_rd),
 	.fb_ddram_dout        (ddram_dout),
-	.fb_ddram_dout_ready  (ddram_dout_ready & ~lf_owner & ~gus_active),
+	.fb_ddram_dout_ready  (ddram_dout_ready & ~lf_owner),
 	.fb_ddram_burstcnt    (fb_ddram_burstcnt),
 	.fb_ddram_busy        (mm_busy_in)
 );
@@ -1031,10 +1029,6 @@ wire [7:0] iobus_readdata8 =
 	( dotstat_cs                             ) ? dot_status        :
 	( dotstat2_cs                            ) ? dot_status2       :
 	( dotdbg_cs                              ) ? dot_dbg[dotdbg_idx*8 +: 8] :
-`ifdef Z486NV_GUS_DIAG
-	( gusdiag_idx_cs                         ) ? {gusdiag_freeze, 2'd0, gusdiag_idx} :
-	( gusdiag_dat_cs                         ) ? gusdiag_bytes[gusdiag_idx*8 +: 8] :
-`endif
 	( debug_port_cs                          ) ? 8'hE9             :
 	                                             8'hFF;
 
@@ -1136,8 +1130,6 @@ always @(posedge clk_soc) begin
 		dotstat2_cs   <= (iobus_address_next == 16'h02D9);
 		dotdbg_cs     <= (iobus_address_next >= 16'h02DA) && (iobus_address_next <= 16'h02DD);
 		dotdbg_idx    <= iobus_address_next[1:0] + 2'd2;
-		gusdiag_idx_cs <= (iobus_address_next == 16'h02DE);
-		gusdiag_dat_cs <= (iobus_address_next == 16'h02DF);
 	end
 end
 
@@ -1310,16 +1302,16 @@ wire        lf_ddram_rd;
 wire  [7:0] lf_ddram_burstcnt;
 wire        lf_owner;
 reg         mm_rd_pending;   // main_memory read accepted, data not yet returned
-wire        mm_busy_in = ddram_busy | lf_owner | gus_active;
+wire        mm_busy_in = ddram_busy | lf_owner;
 wire        mm_active  = fb_ddram_we | fb_ddram_rd | mm_rd_pending;
 always @(posedge clk_sys) begin
 	if (reset) mm_rd_pending <= 0;
-	else if (fb_ddram_rd & ~lf_owner & ~gus_active & ~ddram_busy) mm_rd_pending <= 1;   // read really reached the DDR
-	else if (ddram_dout_ready & ~lf_owner & ~gus_active) mm_rd_pending <= 0;
+	else if (fb_ddram_rd & ~lf_owner & ~ddram_busy) mm_rd_pending <= 1;   // read really reached the DDR
+	else if (ddram_dout_ready & ~lf_owner) mm_rd_pending <= 0;
 end
 
 `ifdef Z486NV_NO_NATIVE_FB
-// built without the line fetcher (Z486NV_NO_NATIVE_FB): the port has main_memory and the GUS only
+// built without the line fetcher (Z486NV_NO_NATIVE_FB): the port has main_memory only
 assign lf_owner = 1'b0; assign lf_ddram_addr = 29'd0; assign lf_ddram_rd = 1'b0; assign lf_ddram_burstcnt = 8'd1;
 assign lf_pixel = 8'd0; assign lf_rgb = 24'd0; assign lf_pix_ce = 1'b0;
 `else
@@ -1347,45 +1339,30 @@ svga_linebuf svga_linebuf
 	.ddr_burstcnt   (lf_ddram_burstcnt),
 	.ddr_dout       (ddram_dout),
 	.ddr_dout_ready (ddram_dout_ready & lf_owner),
-	// wait for main_memory and the GUS only before taking the bus; once the fetcher owns it, they hold
-	// their requests (masked below) until the line is done. The port's own busy counts only once the
-	// fetcher owns it: upstream's DDR3 backend (20261228) shows busy whenever the CPU has guest RAM
-	// traffic and gives this port priority only while a request is held, so the fetcher takes the port
-	// first and then waits, as the GUS bridge does.
-	.ddr_busy       (lf_owner ? ddram_busy : (mm_active | gus_active)),
+	// wait for main_memory only before taking the bus; once the fetcher owns it, main_memory holds its
+	// requests (masked below) until the line is done. The port's own busy counts only once the fetcher
+	// owns it: upstream's DDR3 backend (20261228) shows busy whenever the CPU has guest RAM traffic and
+	// gives this port priority only while a request is held, so the fetcher takes the port first and
+	// then waits.
+	.ddr_busy       (lf_owner ? ddram_busy : mm_active),
 	.owner          (lf_owner)
 );
 `endif
 
-// Three masters: the line fetcher wins while it owns the port (it only takes it when nothing is in
-// flight), then the GUS sample memory for the length of one beat, then main_memory.
-assign ddram_burstcnt       = boot_done ? (lf_owner ? lf_ddram_burstcnt : gus_active ? 8'd1           : fb_ddram_burstcnt) : 8'd1;
-assign ddram_addr           = boot_done ? (lf_owner ? lf_ddram_addr     : gus_active ? gus_ddram_addr : fb_ddram_addr)     : {4'h3, boot_ddr_byte_addr[27:3]};
-assign ddram_rd             = boot_done ? (lf_owner ? lf_ddram_rd       : gus_active ? gus_ddram_rd   : fb_ddram_rd)       : ddram_rd_r;
-assign ddram_din            = boot_done ? (gus_active ? gus_ddram_din : fb_ddram_din) : 64'd0;
-assign ddram_be             = boot_done ? (gus_active ? gus_ddram_be  : fb_ddram_be)  : 8'hFF;
-assign ddram_we             = boot_done ? (~lf_owner & (gus_active ? gus_ddram_we : fb_ddram_we)) : 1'b0;
+// Two masters: the line fetcher wins while it owns the port (it only takes it when nothing is in
+// flight), then main_memory.
+assign ddram_burstcnt       = boot_done ? (lf_owner ? lf_ddram_burstcnt : fb_ddram_burstcnt) : 8'd1;
+assign ddram_addr           = boot_done ? (lf_owner ? lf_ddram_addr     : fb_ddram_addr)     : {4'h3, boot_ddr_byte_addr[27:3]};
+assign ddram_rd             = boot_done ? (lf_owner ? lf_ddram_rd       : fb_ddram_rd)       : ddram_rd_r;
+assign ddram_din            = boot_done ? fb_ddram_din : 64'd0;
+assign ddram_be             = boot_done ? fb_ddram_be  : 8'hFF;
+assign ddram_we             = boot_done ? (~lf_owner & fb_ddram_we) : 1'b0;
 
-// GUS diagnostics for the test tools (GUSDIAG.COM): write the byte index to 2DEh, read the byte at 2DFh.
-// A write to 2DFh is a command: bit 0 clears the counters, bit 1 holds them still (set it before reading a
-// multi-byte counter, clear it afterwards). Bytes: 0-2 transitions lost, 3 most transitions owed, 4-5 longest
-// wait (cycles of the GUS clock, clk_soc), 6 flags (bit 0 card on, bits 2:1 the sample-memory mode), 7 5Ah,
-// 8-10 reads answered from the cache, 11-13 voice reads answered with silence, 14-16 reads from the DDR3.
-`ifdef Z486NV_GUS_DIAG
-always @(posedge clk_soc) begin
-	gusdiag_clear <= 1'b0;
-	if (iobus_write & gusdiag_idx_cs) gusdiag_idx <= iobus_writedata_byte[4:0];
-	if (iobus_write & gusdiag_dat_cs) begin
-		gusdiag_clear  <= iobus_writedata_byte[0];
-		gusdiag_freeze <= iobus_writedata_byte[1];
-	end
-end
-`endif
-
-// Gravis UltraSound: xolod79's GF1 model (ao486 GUS branch). Its megabyte of sample memory lives
-// in the DDR3 behind the port above; the chip clock waits for the memory (see gus.sv).
+// Gravis UltraSound: xolod79's GF1 model (ao486 GUS branch). Its megabyte of sample memory lives in the
+// SDRAM module, as in ao486 (gus_sdram.sv, with ao486's controller); the module is the card's alone.
+// The chip clock waits for the memory (see gus.sv), here only the few clocks of an SDRAM access.
 generate if (ENABLE_GUS) begin : g_gus
-	wire        gus_mem_we, gus_mem_word, gus_mem_ack, gus_mem_voice;
+	wire        gus_mem_we, gus_mem_word, gus_mem_ack;
 	wire [19:0] gus_mem_addr;
 	wire [15:0] gus_mem_wdata, gus_mem_rdata;
 	wire [15:0] gus_audio_l, gus_audio_r;
@@ -1393,15 +1370,15 @@ generate if (ENABLE_GUS) begin : g_gus
 	assign sample_gus_r = gus_on ? gus_audio_r : 16'd0;
 
 	// The chip and its I/O, DMA and interrupt run on clk_soc with the SoC's other devices (z486
-	// 20261222 split the clocks); the DDR3 adapter stays on clk_sys next to the port it shares. The
-	// bridge below carries the memory requests across, as the DMA path above does: a request is
-	// sampled once per clk_soc cycle (soc_ph), the answer is held until clk_soc has seen it.
+	// 20261222 split the clocks); the SDRAM runs on clk_sys (90 MHz, the rate ao486's controller is made
+	// for). The bridge below carries the memory requests across, as the DMA path above does: a request
+	// is sampled once per clk_soc cycle (soc_ph), the answer is held until clk_soc has seen it.
 	wire        gus_req_soc;
 	reg         gus_req_sys;
 	reg         gus_ack_hold;
 	reg  [15:0] gus_rdata_hold;
-	wire        gus_ddr_ack;
-	wire [15:0] gus_ddr_rdata;
+	wire        gus_sd_ack;
+	wire [15:0] gus_sd_rdata;
 	always @(posedge clk_sys) begin
 		if (reset | ~boot_done | ~gus_on) begin
 			gus_req_sys  <= 1'b0;
@@ -1410,15 +1387,15 @@ generate if (ENABLE_GUS) begin : g_gus
 			if (soc_ph) gus_ack_hold <= 1'b0;
 			// a new request: the chip holds mem_req until it sees the answer, so not while one is held
 			if (soc_ph && gus_req_soc && !gus_req_sys && !gus_ack_hold) gus_req_sys <= 1'b1;
-			if (gus_ddr_ack) begin
+			if (gus_sd_ack) begin
 				gus_req_sys    <= 1'b0;
 				gus_ack_hold   <= 1'b1;
-				gus_rdata_hold <= gus_ddr_rdata;
+				gus_rdata_hold <= gus_sd_rdata;
 			end
 		end
 	end
-	assign gus_mem_ack   = SPLIT_SOC_CLK ? gus_ack_hold   : gus_ddr_ack;
-	assign gus_mem_rdata = SPLIT_SOC_CLK ? gus_rdata_hold : gus_ddr_rdata;
+	assign gus_mem_ack   = SPLIT_SOC_CLK ? gus_ack_hold   : gus_sd_ack;
+	assign gus_mem_rdata = SPLIT_SOC_CLK ? gus_rdata_hold : gus_sd_rdata;
 
 	gus #(.CLK_RATE(SOC_FREQ)) gus
 	(
@@ -1443,69 +1420,60 @@ generate if (ENABLE_GUS) begin : g_gus
 		.audio_l       (gus_audio_l),
 		.audio_r       (gus_audio_r),
 		.mem_req       (gus_req_soc),
-		.mem_voice     (gus_mem_voice),
 		.mem_we        (gus_mem_we),
 		.mem_word      (gus_mem_word),
 		.mem_addr      (gus_mem_addr),
 		.mem_wdata     (gus_mem_wdata),
 		.mem_rdata     (gus_mem_rdata),
-		.mem_ack       (gus_mem_ack),
-		.diag_clear    (gusdiag_clear),
-		.diag_freeze   (gusdiag_freeze),
-		.diag          (gus_diag)
+		.mem_ack       (gus_mem_ack)
 	);
 
-	gus_ddr gus_ddr
+	// 64 ms / 8192 rows = 7.8 us between refreshes; ao486's controller refreshes after an access once
+	// the interval has passed and on its own after twice the interval, so 333 clocks of 90 MHz (3.7 us)
+	// keeps even an idle card within the SDRAM's 64 ms (a refresh every 7.4 us).
+	gus_sdram #(.CYCLES_PER_REFRESH(SYS_FREQ / 270_000)) gus_sdram
 	(
-		.clk            (clk_sys),
-		.reset          (reset | ~boot_done | ~gus_on),
-		.mem_req        (SPLIT_SOC_CLK ? gus_req_sys : gus_req_soc),
-		.mem_voice      (gus_mem_voice),   // stable while the request is up, as the address
-		.mem_we         (gus_mem_we),
-		.mem_word       (gus_mem_word),
-		.mem_addr       (gus_mem_addr),
-		.mem_wdata      (gus_mem_wdata),
-		.mem_rdata      (gus_ddr_rdata),
-		.mem_ack        (gus_ddr_ack),
-		.start_ok       (~lf_owner & ~mm_active),
-		.active         (gus_active),
-		.ddr_addr       (gus_ddram_addr),
-		.ddr_rd         (gus_ddram_rd),
-		.ddr_we         (gus_ddram_we),
-		.ddr_din        (gus_ddram_din),
-		.ddr_be         (gus_ddram_be),
-		.ddr_busy       (ddram_busy | lf_owner),
-		.ddr_dout       (ddram_dout),
-		.ddr_dout_ready (ddram_dout_ready & ~lf_owner),
-`ifdef Z486NV_GUS_DIAG
-		.mode           (gus_mem_mode),     // the OSD test switch
-`else
-		.mode           (2'd0),           // release builds: No wait (voice reads never wait for the DDR3)
-`endif
-		.diag_clear     (gusdiag_clear),
-		.diag_freeze    (gusdiag_freeze),
-		.diag_hits      (gus_diag_hits),
-		.diag_late      (gus_diag_late),
-		.diag_ddr       (gus_diag_ddr)
+		.clk        (clk_sys),
+		.init       (reset),
+		.mem_req    (SPLIT_SOC_CLK ? gus_req_sys : gus_req_soc),
+		.mem_we     (gus_mem_we),
+		.mem_word   (gus_mem_word),
+		.mem_addr   (gus_mem_addr),
+		.mem_wdata  (gus_mem_wdata),
+		.mem_rdata  (gus_sd_rdata),
+		.mem_ack    (gus_sd_ack),
+		.SDRAM_CLK  (SDRAM_CLK),
+		.SDRAM_CKE  (SDRAM_CKE),
+		.SDRAM_A    (SDRAM_A),
+		.SDRAM_BA   (SDRAM_BA),
+		.SDRAM_DQ   (SDRAM_DQ),
+		.SDRAM_DQML (SDRAM_DQML),
+		.SDRAM_DQMH (SDRAM_DQMH),
+		.SDRAM_nCS  (SDRAM_nCS),
+		.SDRAM_nCAS (SDRAM_nCAS),
+		.SDRAM_nRAS (SDRAM_nRAS),
+		.SDRAM_nWE  (SDRAM_nWE)
 	);
 end else begin : g_no_gus
-	assign gus_diag          = 48'd0;
-	assign gus_diag_hits     = 24'd0;
-	assign gus_diag_late     = 24'd0;
-	assign gus_diag_ddr      = 24'd0;
 	assign gus_readdata      = 8'hFF;
 	assign gus_wait          = 1'b0;
 	assign gus_irq           = 1'b0;
 	assign dma_gus_req       = 1'b0;
 	assign dma_gus_writedata = 16'd0;
-	assign gus_active        = 1'b0;
-	assign gus_ddram_addr    = 29'd0;
-	assign gus_ddram_rd      = 1'b0;
-	assign gus_ddram_we      = 1'b0;
-	assign gus_ddram_din     = 64'd0;
-	assign gus_ddram_be      = 8'd0;
 	assign sample_gus_l      = 16'd0;
 	assign sample_gus_r      = 16'd0;
+	// the SDRAM module idles, as in builds without the card before
+	assign SDRAM_CLK  = 1'b0;
+	assign SDRAM_CKE  = 1'b0;
+	assign SDRAM_A    = 13'd0;
+	assign SDRAM_BA   = 2'd0;
+	assign SDRAM_DQ   = 16'hZZZZ;
+	assign SDRAM_DQML = 1'b1;
+	assign SDRAM_DQMH = 1'b1;
+	assign SDRAM_nCS  = 1'b1;
+	assign SDRAM_nCAS = 1'b1;
+	assign SDRAM_nRAS = 1'b1;
+	assign SDRAM_nWE  = 1'b1;
 end endgenerate
 
 assign dbg_mm_addr          = mm_addr;
