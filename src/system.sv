@@ -1480,7 +1480,7 @@ generate if (ENABLE_GUS) begin : g_gus
 `ifdef Z486NV_GUS_DIAG
 		.mode           (gus_mem_mode),     // the OSD test switch
 `else
-		.mode           (2'd2),           // release builds: release 21's way (the cache modes play SR's first song wrong, 2026-12-29)
+		.mode           (2'd0),           // release builds: No wait (voice reads never wait for the DDR3)
 `endif
 		.diag_clear     (gusdiag_clear),
 		.diag_freeze    (gusdiag_freeze),
