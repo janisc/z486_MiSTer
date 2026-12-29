@@ -136,7 +136,12 @@ wire  [9:0] px24_new = not_displaying ? 10'd0 : px24 + 1'd1;      // (blanking p
 wire [11:0] b24_off  = {px24_new, 1'b0} + px24_new;              // 24bpp: byte offset of that pixel (3p)
 reg        nd_d, vs_d;
 reg         dot_ph;                                              // dotdiv: second clock of the dot
-wire        dot_adv = ~dotdiv | dot_ph | first_dot;              // this ce_pix starts a new dot
+// With dotdiv the dot index advances on the LAST clock of each dot, so pixel x is on lb_rd_q for both clocks of
+// dot x. Advancing on the first clock (up to release 21) put pixel x+1 there from the second clock of dot x on:
+// the picture of the 320-wide modes (10Dh, 10Eh) sat one pixel to the left, column 0 never showed and the last
+// column showed whatever followed the line. Found and fixed by flynnsbit (github flynnsbit/z486_MiSTer, 180d366).
+wire        dot_ph_cur = first_dot ? 1'b0 : dot_ph;              // phase of this ce_pix (0 on the first dot)
+wire        dot_adv = ~dotdiv | dot_ph_cur;                      // this ce_pix ends a dot
 wire [10:0] x_next = not_displaying ? 11'd0 : dot_adv ? x_cnt + 1'd1 : x_cnt;
 
 // fetch request to the engine (single entry; the engine latches it on accept)
@@ -191,7 +196,7 @@ always @(posedge clk) begin
 		if (ce_pix) begin
 			nd_d       <= not_displaying;
 			x_cnt      <= x_next;
-			dot_ph     <= first_dot ? 1'b0 : ~dot_ph;         // free-running (the pixel clock enable
+			dot_ph     <= ~dot_ph_cur;                        // free-running (the pixel clock enable
 			                                                  // must keep running in blanking), realigned
 			                                                  // at the first displayed dot of the line
 			case (bpp)
