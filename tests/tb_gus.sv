@@ -129,8 +129,12 @@ localparam real CLK_PERIOD = 1000000000.0 / CLK_RATE;   // ns
 
 reg clk = 0;                          // clk_soc
 reg clk_sys = 0;
-always #(CLK_PERIOD/2.0) clk = ~clk;
-always #(CLK_PERIOD/4.0) clk_sys = ~clk_sys;
+// clk_sys at exactly twice the rate of clk, its edges on clk's, as the PLL makes them: two generators
+// with rounded half-periods drift apart (2 ps a GUS clock at 45 MHz), and the clock bridge, built for
+// locked edges, then loses its acknowledges after a few hundred microseconds
+localparam real SYS_HALF = $rtoi(CLK_PERIOD * 250.0 + 0.5) / 1000.0;   // ns, in whole picoseconds
+always #(SYS_HALF) clk_sys = ~clk_sys;
+always @(posedge clk_sys) clk = ~clk;
 
 reg reset = 1;
 reg enable = 0;
@@ -566,6 +570,9 @@ initial begin
 	repeat (4000) @(posedge clk);
 	gus_reg8(8'h4C, 8'h01);
 	repeat (4000) @(posedge clk);
+	// the SDRAM's start-up is over by now (the first accesses wait for it): the waits that count start here
+	mem_wait_max = 0;
+	wait_max = 0;
 
 	if (!$test$plusargs("quick")) begin
 	run_pass(8'h00);
