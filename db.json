@@ -1,12 +1,12 @@
 {
     "v": 1,
     "db_id": "z486nv",
-    "timestamp": 1798225496,
+    "timestamp": 1798624349,
     "files": {
-        "_Computer/z486nv_20261223.rbf": {
-            "hash": "3c1bdf41bb814dcc273328659fcf562c",
-            "size": 4499192,
-            "url": "https://github.com/janisc/z486_MiSTer/releases/download/z486nv_20261223/z486nv_20261223.rbf",
+        "_Computer/z486nv_20261230.rbf": {
+            "hash": "a62178fc1cada7cde30228f3f9d60668",
+            "size": 4526916,
+            "url": "https://github.com/janisc/z486_MiSTer/releases/download/z486nv_20261230/z486nv_20261230.rbf",
             "tags": [
                 "z486nv"
             ],
