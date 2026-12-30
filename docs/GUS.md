@@ -5,40 +5,39 @@ The user's side comes first; the README has the short form.
 
 ## Using it
 
-Yes, as an experiment, since release 11, and off by default. Switch `Gravis
-UltraSound` to `On` on the OSD's Audio & Video page and the card is there at the
-usual place: port 240h, IRQ 7, DMA 7, 1 MB of sample memory, so
-`SET ULTRASND=240,7,7,7,7` in AUTOEXEC.BAT. The Sound Blaster stays at 220h, IRQ 5,
-DMA 1 and 5, so one disk can serve both. The card is xolod79's GF1 model from the GUS
-branch of ao486_MiSTer, with one output added in release 22; what is new is where its memory
-lives, in the HPS DDR3. When the card came in, the SDRAM was z486's main memory; since z486
-20261228 the main memory is in the DDR3 as well, and no SDRAM module is needed (this note
-explains how the card is hosted, and how to do the same in the stock core). Gravis's own software (ULTRINIT, the
-patch set for MIDI, the players) is not included; the old-software archives carry it,
-and the Future Crew demo disk of the 0MHz collection comes with a set. The resources
-are fixed: a program that insists on another IRQ, another DMA channel or an 8-bit DMA
-channel should be pointed at the Sound Blaster instead. Not tried yet: a game that
-uses an SVGA mode and the GUS at the same time; the fork's own test program for that
-combination is clean.
+Yes, as an experiment, since release 11, and off by default. Since release 22 it needs the
+SDRAM module, which holds its sample memory as on ao486; without a module the menu line is
+hidden and the card is not there. Switch `Gravis UltraSound` to `On` on the OSD's Audio & Video
+page and the card is at the usual place: port 240h, IRQ 7, DMA 7, 1 MB of sample memory, so
+`SET ULTRASND=240,7,7,7,7` in AUTOEXEC.BAT. The Sound Blaster stays at 220h, IRQ 5, DMA 1 and 5,
+so one disk can serve both. The card is xolod79's GF1 model from the GUS branch of ao486_MiSTer,
+unchanged. Gravis's own software (ULTRINIT, the patch set for MIDI, the players) is not
+included; the old-software archives carry it, and the Future Crew demo disk of the 0MHz
+collection comes with a set. The resources are fixed: a program that insists on another IRQ,
+another DMA channel or an 8-bit DMA channel should be pointed at the Sound Blaster instead. Not
+tried yet: a game that uses an SVGA mode and the GUS at the same time; the fork's own test
+program for that combination is clean.
 
 ## Credit
 
 The Gravis UltraSound here is xolod79's work: the GF1 chip model `gf1.v` and the register glue
 come from the GUS branch of his ao486_MiSTer fork
 (https://github.com/xolod79/ao486_MiSTer, commit `98374e4`; since merged into MiSTer-devel's
-ao486). `src/soc/sound/gus/gf1.v` is his file; release 22 adds one output, `dram_voice`, which
-marks the memory access that is a voice's read (the model's behaviour is untouched). What this
-tree adds is a different way of giving the chip its sample memory, so that it fits a core whose
-SDRAM is taken.
+ao486). `src/soc/sound/gus/gf1.v` is his file, unchanged. Since release 22 the sample memory is
+driven by ao486's SDRAM controller for the card (`rtl/soc/gus/sdram.sv`, Sorgelig's), as
+`gus_sdram_ctrl.sv`. What this tree adds is the wrapper that lets the chip wait for a memory
+that is not its own, which carried the card from release 11 to 21, when the SDRAM was taken.
 
 ## The problem
 
 In ao486 the main memory is the HPS DDR3, and the GUS owns the SDRAM module for its megabyte of
 sample memory, through a dedicated controller that answers within a few clocks. In z486 up to
-20261222 the SDRAM was the main memory (since 20261228 the core does not use it at all, and the
-card's memory stays in the DDR3, so the card needs no module either). The FPGA's block RAM is no
-way out: the DE10-Nano build has about 85 KB of it left, and a GUS needs 256 KB at the very
-least.
+20261222 the SDRAM was the main memory, and the FPGA's block RAM was no way out either: the
+DE10-Nano build has about 85 KB of it left, and a GUS needs 256 KB at the very least. So from
+release 11 to 21 the card's memory lived in the HPS DDR3, on a port shared with other masters,
+and the wrapper below made the chip wait for it. Since z486 20261228 the main memory is in the
+DDR3 and the SDRAM module is free; release 22 gives it to the card, as ao486 does. The wrapper
+stays: it is what makes the chip safe behind any memory, and the SDRAM sits on another clock.
 
 ## The idea
 
@@ -111,9 +110,10 @@ clock as before.
 |---|---|
 | `src/soc/sound/gus/gf1.v` | xolod79's GF1 model, unchanged |
 | `src/soc/sound/gus/gus.sv` | Wrapper: register glue as in ao486's `gus.v`, the chip clock generator with hold and repay, the gate that keeps I/O strobes out of the chip's memory cycles, and the memory port |
-| `src/soc/sound/gus/gus_ddr.sv` | The megabyte in the HPS DDR3: single 64-bit beats, the last word read is kept |
+| `src/soc/sound/gus/gus_sdram.sv` | Since release 22: the megabyte in the SDRAM module, the adapter from the memory port below to ao486's controller |
+| `src/soc/sound/gus/gus_sdram_ctrl.sv` | ao486's SDRAM controller for the card (Sorgelig's), renamed, the refresh interval a parameter |
 | `src/soc/sound/gus/gus_spram.v` | The small block RAM the model instantiates for its voice state (`spram`), in Verilog |
-| `tests/tb_gus.sv`, `tests/gus_sim_prep.py` | Testbench, and a script that makes a simulation copy of `gf1.v` with all registers starting at zero |
+| `tests/tb_gus.sv`, `tests/gus_sim_prep.py`, `tests/gus_sdram_sim_prep.py` | Testbench with an SDRAM chip model, and two scripts that make simulation copies: of `gf1.v` with all registers starting at zero, of the controller with its data bus driven from a register (Icarus does not take `inout reg`) |
 
 ### The memory port of `gus.sv`
 
@@ -130,7 +130,21 @@ mem_ack    one clock
 This is the whole contract. Any memory that honours it will do. With `enable` low the wrapper
 makes no requests at all.
 
-### The DDR3 side
+### The SDRAM side (release 22 on)
+
+`gus_sdram.sv` puts byte `a` of the megabyte at byte `a` of the module (bank 0) and hands each
+request to ao486's controller: a rising edge on its read or write line, then the controller's
+`ready`. Seen from the chip, a read takes 7 clocks of 45 MHz (155 ns), the bridge both ways
+included, and a read of the word read last 4 (the controller keeps that word); a refresh in
+between could add a few, but in the bench no request waited longer than 7. The controller and the module run on `clk_sys` at 90 MHz, the rate the
+controller is made for (CAS latency 2, the module's clock the inverse of `clk_sys` out of a DDIO
+register); the chip runs on `clk_soc` at 45 MHz, and the bridge of release 21 carries the
+requests across (see "Release 21"). The refresh interval is 333 clocks: the module is refreshed
+at least every 7.6 microseconds, busy or idle, where it needs one every 7.8. Nothing else uses
+the module, and the DDR3 port is back to the two masters it had before the card came:
+`main_memory` and the line fetcher.
+
+### The DDR3 side (releases 11 to 21)
 
 `gus_ddr.sv` maps byte `a` of the megabyte to the 64-bit word at `BASE + a[19:3]`, byte lane
 `a[2:0]`. `BASE` is word address `{4'h3, 8'hE0, 17'd0}`, byte address 3E00_0000h, below the SVGA
@@ -154,34 +168,30 @@ still that long and is repaid afterwards.
   that arrives during a memory cycle, and the adapter had no way to wait. The byte's wait state
   is now held while `io_wait` is high. Tied to zero without the GUS.
 - `src/system.sv`: registered select for 240h-24Fh and 340h-34Fh, the read data mux, DMA
-  channel 7 (the controller had the channel, unconnected), `interrupt[7]`, the DDR3 mux, the two
-  instances in a generate block under the `ENABLE_GUS` parameter.
-- `z486_mister.sv`: OSD option `Gravis UltraSound` (status[117], default Off), the GUS added to
-  the audio mix, `ENABLE_GUS(1'b1)`.
+  channel 7 (the controller had the channel, unconnected), `interrupt[7]`, the bridge between
+  the clocks, the two instances in a generate block under the `ENABLE_GUS` parameter; since
+  release 22 the SDRAM pins (up to release 21: the DDR3 mux).
+- `z486_mister.sv`: OSD option `Gravis UltraSound` (status[117], default Off), shown and in
+  force only when Main reports an SDRAM module (`sdram_sz`), the GUS added to the audio mix,
+  `ENABLE_GUS(1'b1)`.
 
 Resources as in ao486: `ULTRASND=240,7,7,7,7`. The Sound Blaster stays at 220h, IRQ 5, DMA 1/5.
 
 ## Doing the same in the stock z486
 
-The stock core has one DDR3 master after boot, the SVGA aperture path of `main_memory`. To add
-the GUS there:
+Since z486 20261228 the stock core leaves the SDRAM module unused, as this fork's release 22
+found it. To add the GUS there:
 
-1. Take the four files of `src/soc/sound/gus/` and the `io_wait` change to `iobus_adapter.sv`.
-2. Wire `gus` and `gus_ddr` in `system.sv` as here, with a two-way mux on the DDR3 port instead
-   of the three-way one: the GUS when `gus_active`, otherwise `main_memory`; `start_ok` is "no
-   `main_memory` transfer in flight", and `main_memory` sees busy while `gus_active`.
-3. `main_memory`'s aperture read must hold its request until the port accepts it. In the stock
-   core it samples busy in one cycle and pulses the read in the next, which loses the read when
-   another master, or the bridge itself, makes the port busy in between. This fork fixed that
-   when it added its second master; the same fix is in upstream pull request #97.
-4. Add the OSD option, the mix term and `ENABLE_GUS` in the top level.
+1. Take the files of `src/soc/sound/gus/` (without `gus_ddr.sv`, which no longer exists) and the
+   `io_wait` change to `iobus_adapter.sv`.
+2. Wire `gus` and `gus_sdram` in `system.sv` as here, with the bridge if the chip runs on
+   `clk_soc` and the SDRAM on `clk_sys`, and bring the SDRAM pins up to the top level.
+3. Add the OSD option (hidden without a module), the mix term and `ENABLE_GUS` in the top level.
 
-Nothing in the GUS path depends on this fork's video work. The stock core has no line fetcher, so
-the long waits described above do not occur there: the card only ever waits for single beats of
-`main_memory`. Measured on a stock build with the first version of the wrapper: no wrong read
-with an SVGA mode on screen, but a poke followed at once by a peek failed there as well, about
-2 % of the time with voices playing. So the stock core needs the gate too. It is part of `gus.sv`
-and comes along with the file; it is what makes the wrapper safe behind any memory, however slow.
+Nothing in the GUS path depends on this fork's video work, and the DDR3 port is not touched.
+The gate in `gus.sv` comes along with the file and is needed there too: measured on a stock
+build of 2026-10 with the first version of the wrapper and the memory in the DDR3, a poke
+followed at once by a peek failed about 2 % of the time with voices playing.
 
 ## Release 21: on the 45 MHz SoC clock
 
@@ -208,54 +218,30 @@ the port accesses themselves. Every port access crosses the I/O bus, which runs 
 was not affected in what was tried: Second Reality played with the UltraSound from its first
 screen to the end, listened to.
 
-## Release 22: a sample cache, and voices that hardly ever wait
+## Release 22: the sample memory in the SDRAM module
 
 Upstream z486 20261228 moves the CPU's main memory into the HPS DDR3, behind
-`ddr3_guest_backend`. The card's megabyte at 3E00_0000h now reaches the DDR3 through the
-backend's pass-through port, one request at a time and between the CPU's own traffic, so a single
-read can take anything from a dozen clocks to several hundred. With the held chip clock of
-releases 11 to 21 every voice read waited for all of it. Release 22 changes `gus_ddr.sv`, and
-adds one output to `gf1.v` (`dram_voice`, the voice read of a slot):
+`ddr3_guest_backend`, and the SDRAM module falls idle. The card's DDR3 path of releases 11 to 21
+would now have met the CPU's own traffic on the port, one request at a time, so a single read
+could take from a dozen clocks to several hundred. Release 22 moves the megabyte into the SDRAM
+module instead, with ao486's controller, and the card needs the module from now on, as on ao486.
+The DDR3 port is back to two masters.
 
-- **A cache:** four-way set-associative, 1024 words of eight bytes in block RAM (12 M10K). The
-  set number mixes in higher address bits, so samples that start on aligned addresses spread over
-  the sets.
-- **Fetched ahead:** every voice read asks for the word the voice will need next, the next one
-  in the second half of a word and the previous one in the first half (a voice can play
-  backwards), through a queue of eight.
-- **A voice waits at most 2 microseconds:** a voice read whose word is not in the cache waits for
-  it, fetched before anything else, for at most 180 clocks of 90 MHz. Then it is answered with
-  silence and the word is there the next time. The chip can make up 13 microseconds, so it never
-  falls behind on a voice read.
-- **Transfers stay exact:** a DMA or DRAM-port read that misses waits for the DDR3 however long
-  it takes; a write goes to the DDR3 and drops the word from the cache.
+On the way there a different answer was built and tested on the card: the memory kept in the
+DDR3 with a four-way cache of 8 KB in block RAM, each voice's next word fetched ahead, and a voice
+read that waited at most 2 microseconds and then played a sample of silence (a direct-mapped
+cache tried first made static: voices threw each other out of it). It worked, but it was a lot
+of logic for what an unused module does plainly, and it is not in the release.
 
-A direct-mapped cache came first. In Second Reality the voices whose words shared a set threw
-each other out every frame, every such miss became a sample of silence (about three million in
-two minutes) and the owner heard static. With four ways and the short wait the count was 0 for
-the whole demo.
-
-Release builds have this one way of reading the memory. Test builds (`Z486NV_GUS_DIAG`, see
-[HOW_IT_WORKS.md](HOW_IT_WORKS.md)) add a menu switch `GUS sample memory` with two more for
-comparison, the same cache with every miss waiting and release 21's single kept word, and
-counters on ports 2DEh/2DFh that `tests/programs/GUSDIAG` prints.
-
-Measured on the card, Second Reality from start to end on a test build with this logic: no
-chip-clock transition lost, at most 20 owed at a time, the longest wait 45 cycles of 45 MHz, no
-voice read answered with silence. On the release binary: the opening song against a recording of
-ao486 MiSTer, in pieces of 60 ms, all 1,154 that could be measured clearly on the same video
-frame. The demo's second song does not compare this way: the player starts it when an opening
-part ends and adds its tempo to a counter that is never reset, so its rows land on frames that
-depend on how fast the machine got through the opening parts. Every z486 build, release 21 and
-DOSBox differ from ao486 there, as two real PCs would; the opening song shows that the card plays
-what the player writes, on time, in all three ways of reading the memory.
-
-Port accesses: on the release binary `GUSSVGA` gets through 79 to 83 % of release 21's rounds,
-with no errors; on one test build the three ways of reading the memory came within 1.5 % of each
-other. The time goes into the I/O bus and the DDR3 port that the card now shares with the CPU's
-memory, not into the cache. A player that uploads its samples through the ports takes a little
-longer to start: from Enter to Second Reality's first note it is 1.8 to 2.4 seconds more than on
-ao486 MiSTer, where release 21 took 1.2 seconds more (the demo's loading counts in that too).
+What the work turned up about Second Reality, the test piece for the card, holds for any build:
+the demo starts its second song when one of its opening parts ends, and its player (STMIK) adds
+the song's tempo to a counter that is never reset, so the second song's rows land on video frames
+that depend on how fast the machine got through the opening parts. Every z486 build, release 21
+and DOSBox differ from ao486 there, as two real PCs would. The opening song is the measure: in
+pieces of 60 ms against a recording of ao486 MiSTer it was on the same video frame throughout on
+every build tried, with the DDR3 path of release 21 and with the cache alike. The release binary,
+with the memory in the SDRAM module, does the same: all 1,191 pieces that could be measured
+clearly on the same video frame as on ao486, and no click or thump in the whole 14 minutes.
 
 ## Cost and timing (DE10-Nano, Quartus 17.1, 85 MHz)
 
@@ -272,19 +258,25 @@ clock. The core's CPU paths miss by several nanoseconds in every build, with or 
 
 ## What was tested
 
-Simulation (`tests/tb_gus.sv`, Icarus Verilog), against a memory model with random waitrequest
-(0 to 60 %) and random read latency (1 to 40 clocks):
+Simulation (`tests/tb_gus.sv`, Icarus Verilog). Since release 22 the bench runs the wrapper, the
+clock bridge of `system.sv` and ao486's controller, the controller on a clock of twice the chip's,
+against a model of the module's MT48LC16M16 behind the board (its clock 3 ns late, read data
+5.4 ns after the edge and held 2.7 ns, 2 ns back to the FPGA) that also checks the order of the
+commands, the CAS latency, the auto-precharge and the refresh interval:
 
 - pokes and peeks of twelve addresses across the megabyte read back correctly, and the bytes sit
-  where the chip's address says;
-- a 16-word DMA upload on a 16-bit channel completes with the terminal count interrupt and the
-  right bytes;
-- the chip clock makes 19,757,985 transitions per second against a nominal 19,756,800 while the
-  memory is slow;
+  where the chip's address says, in the module's 16-bit words;
+- two 16-word DMA uploads on a 16-bit channel complete with the terminal count interrupt and the
+  right bytes, and so does a 200-word one with fourteen voices playing;
 - accesses in quick succession (a tight read-back, a poke followed at once by a peek, a tight
-  upload) with fourteen voices playing and with the port taken away for 600 of every 2700 clocks,
-  and a 200-word DMA upload on that busy port: no error. With the first version of the wrapper
-  the first three fail.
+  upload), with the card idle and with fourteen voices playing: no error;
+- the chip clock makes 19,755,219 transitions per second against a nominal 19,756,800 with
+  fourteen voices playing; no request of the 159,442 waited longer than 7 clocks of 45 MHz; no
+  command out of order, and at most 7.6 microseconds between two refreshes.
+
+Up to release 21 the same tests ran against a memory model with random waitrequest (0 to 60 %)
+and random read latency (1 to 40 clocks), the port taken away for 600 of every 2700 clocks. With
+the first version of the wrapper the quick accesses failed there.
 
 Hardware (DE10-Nano, the Future Crew demo disk with Gravis's software and `ULTRASND=240,7,7,7,7`):
 
@@ -304,6 +296,10 @@ Hardware (DE10-Nano, the Future Crew demo disk with Gravis's software and `ULTRA
   wrong (each value about six times over, the stream behind) because the read strobe
   `cls9_dma_read` was level-sensitive within its clock slot; with xolod79's edge term from ao486
   (PR #237) in `gf1.v`, 0 of 4,096 wrong on four passes. Uploads were never affected. Release 16.
+- 2026-12-30, the release 22 binary with the memory in the SDRAM module: the same programs (64 KB
+  through the DRAM port fast and slow, the GUS-to-PC DMA, the banks, DMA upload and IRQ, the
+  stress program beside VBE mode 101h four times) without a mismatch, and Second Reality as told
+  under "Release 22".
 
 ## Known gaps
 
@@ -312,10 +308,7 @@ Hardware (DE10-Nano, the Future Crew demo disk with Gravis's software and `ULTRA
 - No recording: the card's inputs are not connected.
 - The GUS audio crosses from the system clock to the audio clock like the other sound sources
   of the core, without a synchroniser.
-- A voice whose word is not in the cache after 2 microseconds plays one sample of silence. On
-  the card that never happened in Second Reality; a program that plays many long samples at
-  once while the CPU keeps the DDR3 busy could meet it.
-- Port accesses are slower than in release 21 (see "Release 22"); a program that streams
-  samples through the ports while it plays has not been tried.
+- Since release 22 the card needs the SDRAM module. Tried only with the module of the owner's
+  MiSTer; the core without a module (the menu line hidden) was not tried on hardware.
 - No game that uses an SVGA mode and the GUS at the same time has been tried; the stress program
   stands in for one.

@@ -1,0 +1,2 @@
+1fbdb1a2184cfad5a7929d78d5ff1e528fccc74c
+exp/rel22-sdram (production profile 90/45 MHz, fitter seed 4 of the sweep of 2026-12-29/30, three processors, compiled 2026-12-30): release 22's cache version (a7d978b) with the Gravis UltraSound's sample memory moved into the SDRAM module, as on ao486 (ao486's controller; the card needs the module) = release 22 (z486nv_20261230). clk_sys -5.599 / TNS -19,409, pll_hdmi -0.186, clk_soc +0.025, h2f_user0_clk +1.107, dot clock +0.727, hold +0.220, 40,171 ALMs, dot-clock counter at PLLOUTPUTCOUNTER_X89_Y5_N1.

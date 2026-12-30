@@ -12,7 +12,7 @@ The entries from release 17 on are lists. Their full accounts are in the documen
 own text from the time each was the current release, and those of releases 1 to 13 are short
 summaries of the rows in `builds/BUILDS.md`, with what the README said about them at the time.
 
-## Release 22, `z486nv_20261229` (2026-12-29)
+## Release 22, `z486nv_20261230` (2026-12-30)
 
 Built on z486 20261228.
 
@@ -20,25 +20,26 @@ Built on z486 20261228.
   lines and a compact microcoded x87. Upstream's figures against 20261222: Quake 18.2 frames a
   second (16.8), Doom 54.5 (48.6), 3DBench 132.8 (106.2), PC Player Bench 26.3 (23.5), Norton
   SysInfo 388.6 (325.6).
-- **No SDRAM module needed:** upstream moved the main memory into the DE10-Nano's own DDR3. The
-  fork's Gravis UltraSound was there already. Tried here only with a module fitted.
+- **The core needs no SDRAM module:** upstream moved the main memory into the DE10-Nano's own
+  DDR3. Tried here only with a module fitted.
 - **Upstream's fixes:** the Sound Blaster fault of 20261222 is gone, so Beneath a Steel Sky (both
   versions) and BattleTech: The Crescent Hawk's Revenge start again, as they did up to release 20.
-- **The Gravis UltraSound reads its samples from a cache:** 8 KB in block RAM, each voice's next
-  word fetched ahead; a voice waits at most 2 microseconds for the memory it now shares with the
-  CPU. Second Reality's opening song plays frame for frame as on ao486 MiSTer. Port accesses take
-  longer than in release 21 (sample uploads, about a fifth fewer per second).
+- **The Gravis UltraSound's sample memory is the SDRAM module, as on ao486:** the module the main
+  memory left, with ao486's controller, so the card no longer shares the DDR3 with the CPU.
+  **The card now needs the module;** without one its menu line is hidden. Second Reality's
+  opening song plays frame for frame as on ao486 MiSTer. Port accesses take longer than in
+  release 21 (sample uploads, about a fifth fewer per second), the same with every memory path
+  tried on the new CPU.
 - **Two native-picture fixes from flynnsbit's fork:** 10Dh and 10Eh (320x200 with 15 and 16
   bits) showed the picture one pixel to the left, the first column missing; a vertical blanking
   end of 0 in CRTC register 16h blanked the picture's first line.
 - **For developers:** compile-time switches leave out the Gravis UltraSound, the TV output or the
-  native SVGA picture, or add the GUS's test counters; a new test program, `EDGECOLS`, and the
-  counters' reader `GUSDIAG` for test builds ([tests/programs](tests/programs/README.md)).
+  native SVGA picture; a new test program, `EDGECOLS` ([tests/programs](tests/programs/README.md)).
 - **Not changed:** the settings, the boot ROMs (upstream's of 20261211), the picture's timing and
   place on every output. The chip is 96 % full (release 21: 91 %).
 
 More: [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md) has the memory move, the two fixes and the
-switches, [docs/GUS.md](docs/GUS.md) the cache. How the release was checked is in
+switches, [docs/GUS.md](docs/GUS.md) the card's memory. How the release was checked is in
 [docs/TESTING.md](docs/TESTING.md).
 
 ## Release 21, `z486nv_20261223` (2026-12-23)

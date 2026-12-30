@@ -68,15 +68,16 @@ flipping is tear-free on the analog output. SciTech's VBETEST (in the SDD 5.3a
 package) exercises all of this and is the fork's regression suite for the SVGA
 framebuffer modes.
 
-The Gravis UltraSound is xolod79's GF1 model (`src/soc/sound/gus/gf1.v`, unchanged up to
-release 21, one output added in release 22) with a new wrapper around it. The model treats the chip's 9.88 MHz clock as a signal
+The Gravis UltraSound is xolod79's GF1 model (`src/soc/sound/gus/gf1.v`, unchanged)
+with a new wrapper around it. The model treats the chip's 9.88 MHz clock as a signal
 it samples, so the wrapper generates that clock and holds it while the sample memory
-answers; the memory can then be anything with a request and an acknowledge, here a
-third master on the DDR3 port next to the framebuffer paths. The chip never notices
-the slower memory, and the held clock is repaid afterwards, so the pitch stays right.
-One consequence of the held clock (an access from the CPU has to wait for the chip's
-memory cycle), the memory port, the cost and the tests are in
-[docs/GUS.md](GUS.md), which also says how to put the same into the stock core.
+answers; the memory can then be anything with a request and an acknowledge. From release 11 to
+21 it was a third master on the DDR3 port next to the framebuffer paths; since release 22 it is
+the SDRAM module, as on ao486, with ao486's controller, and the card needs the module. The chip
+never notices a slower memory, and the held clock is repaid afterwards, so the pitch stays
+right. One consequence of the held clock (an access from the CPU has to wait for the chip's
+memory cycle), the memory port, the cost and the tests are in [docs/GUS.md](GUS.md), which also
+says how to put the same into the stock core.
 
 ## Two clocks since release 21
 
@@ -90,8 +91,9 @@ on `clk_sys` (`clk_vga = clk_sys` in `z486_mister.sv`). The VGA block's register
 70 MHz use. The line fetcher (`svga_linebuf`) and the TV line store run with the raster.
 
 The Gravis UltraSound moves to `clk_soc` with the other sound devices, since its I/O, DMA and
-interrupt partners are there. Its DDR3 adapter (`gus_ddr.sv`) stays on `clk_sys` beside the port
-it shares with the line fetcher and the CPU's framebuffer path. A bridge in `system.sv` carries
+interrupt partners are there. Its memory side stays on `clk_sys`: in release 21 the DDR3 adapter
+(`gus_ddr.sv`) beside the port it shared with the line fetcher and the CPU's framebuffer path,
+since release 22 the SDRAM controller. A bridge in `system.sv` carries
 the memory requests between them in the pattern upstream uses for DMA: a request is sampled once
 per `clk_soc` cycle, the answer is held until `clk_soc` has seen it.
 [GUS.md](GUS.md) has what that does to the chip clock.
@@ -99,18 +101,17 @@ per `clk_soc` cycle, the answer is held until `clk_soc` has seen it.
 ## The main memory in the DDR3 since release 22
 
 Upstream z486 20261228 moves the CPU's main memory from the SDRAM module into the HPS DDR3,
-behind its `ddr3_guest_backend`, and no SDRAM module is needed any more. The fork's own users of
-the DDR3 (the boot loader, the CPU's path into the SVGA framebuffer, the line fetcher of the
-native SVGA picture, and the Gravis UltraSound's sample memory at 3E00_0000h) share one port as
-before; that port is now the backend's pass-through, which takes one request at a time and
-serves it between the CPU's own memory traffic. Two things follow:
+behind its `ddr3_guest_backend`, and the core needs no SDRAM module any more. The fork's own
+users of the DDR3 (the boot loader, the CPU's path into the SVGA framebuffer and the line fetcher
+of the native SVGA picture) share one port as before; that port is now the backend's
+pass-through, which takes one request at a time and serves it between the CPU's own memory
+traffic. Two things follow:
 
 - **The line fetcher claims the port before it waits for it** (`system.sv`): the backend shows
   busy whenever the CPU is at work and gives way only to a request that is already being held.
-- **The Gravis UltraSound reads its samples through a cache** (`gus_ddr.sv`): a voice read can
-  meet the CPU's traffic on the port, so the adapter keeps 8 KB of samples in block RAM, fetches
-  each voice's next word ahead of time, and lets a voice wait at most 2 microseconds.
-  [GUS.md](GUS.md) has the details and the measurements.
+- **The Gravis UltraSound moves to the SDRAM module** (`gus_sdram.sv`), which the main memory
+  left free, as on ao486: its voice reads would otherwise meet the CPU's traffic on the port.
+  The port keeps the two masters it had before the card came. [GUS.md](GUS.md) has the details.
 
 Two fixes of release 22 come from flynnsbit's fork of this one, each checked here on a capture
 of the direct-video output with `tests/programs/EDGECOLS`:
@@ -126,12 +127,11 @@ of the direct-video output with `tests/programs/EDGECOLS`:
   lost. No wrap-around is set when the register is 0.
 
 The release also brings compile-time switches in the framework's `MISTER_DISABLE_*` manner, for
-builds that need room or a test feature (a release build sets none): `Z486NV_NO_GUS` leaves out
+builds that need room (a release build sets none): `Z486NV_NO_GUS` leaves out
 the Gravis UltraSound and its menu lines, `Z486NV_NO_TV15` the 15 kHz TV output, and
 `Z486NV_NO_NATIVE_FB` the line fetcher, so the SVGA framebuffer modes reach the analog port
-through the scaler as on ao486. `Z486NV_GUS_DIAG` adds the GUS's counters, its ports 2DEh/2DFh
-(read by `tests/programs/GUSDIAG`) and a menu switch between three ways of reading the sample
-memory. A switch only removes or adds logic; with none set the design is the release's.
+through the scaler as on ao486. A switch only removes logic; with none set the design is the
+release's.
 
 ## Corrections to the VGA model (release 18)
 

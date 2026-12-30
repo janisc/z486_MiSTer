@@ -12,8 +12,9 @@ everything of upstream z486, whose README is at the end of this file.
 
 Copy `z486nv_<date>.rbf` from the [Releases page](../../releases) to `/media/fat/_Computer`,
 or let update_all do it ([Installing and updating](#installing-and-updating)). The boot
-ROMs, the disk images and the MiSTer main version are the stock core's. Since release 22 no
-SDRAM module is needed, as for the stock core. Then find your display:
+ROMs, the disk images and the MiSTer main version are the stock core's. Since release 22 the
+core needs no SDRAM module, as the stock core; the Gravis UltraSound does. Then find your
+display:
 
 | Your display | MiSTer.ini | OSD | What to expect |
 |---|---|---|---|
@@ -36,15 +37,15 @@ The TV options appear in the menu while `Analog output` is `TV 15kHz`:
 
 ## What is new in release 22
 
-- **A faster CPU again, from upstream z486 20261228,** and no SDRAM module needed: the main
-  memory has moved into the DE10-Nano's own DDR3. Upstream's figures against 20261222: Quake
-  18.2 frames a second (16.8), Doom 54.5 (48.6), 3DBench 132.8 (106.2).
+- **A faster CPU again, from upstream z486 20261228,** and the core needs no SDRAM module: the
+  main memory has moved into the DE10-Nano's own DDR3. Upstream's figures against 20261222:
+  Quake 18.2 frames a second (16.8), Doom 54.5 (48.6), 3DBench 132.8 (106.2).
 - **Beneath a Steel Sky and BattleTech: The Crescent Hawk's Revenge start again.** Release 21
   had inherited a Sound Blaster fault from upstream that stopped both; upstream fixed it.
-- **The Gravis UltraSound reads its samples from a cache.** The card now shares the DDR3 with the
-  CPU's main memory, so it keeps the samples it plays in block RAM and fetches them ahead, and
-  its voices hardly ever wait for the memory. Second Reality's music plays frame for frame as on
-  ao486.
+- **The Gravis UltraSound keeps its samples in the SDRAM module, as on ao486.** The module was
+  free once the main memory moved, so the card has a memory of its own and never queues behind
+  the CPU's memory traffic. It now needs the module: without one, its menu line is not shown.
+  Second Reality's music plays frame for frame as on ao486.
 - **Two fixes for the native picture, by flynnsbit:** the 320x200 hi-colour modes (10Dh, 10Eh)
   showed the picture one pixel to the left, and a program that sets the CRTC's vertical
   blanking end to 0 lost the picture's first line.
@@ -94,12 +95,14 @@ on the stock core, which is how you tell which one is loaded.
 
 ## Gravis UltraSound
 
-The core has one since release 11, as an experiment and off by default. Switch
-`Gravis UltraSound` to `On` on the OSD's Audio & Video page: port 240h, IRQ 7, DMA 7, 1 MB of
-sample memory, so `SET ULTRASND=240,7,7,7,7` in AUTOEXEC.BAT. The Sound Blaster stays at
-220h, IRQ 5, DMA 1 and 5, so one disk can serve both. Gravis's own software (ULTRINIT, the
-patch set, the players) is not included. The resources are fixed, and the card has not been
-tried together with an SVGA game. [docs/GUS.md](docs/GUS.md) has the rest.
+The core has one since release 11, as an experiment and off by default. Since release 22 it
+needs the SDRAM module, which holds its sample memory as on ao486; without a module the menu
+line is not there. Switch `Gravis UltraSound` to `On` on the OSD's Audio & Video page: port
+240h, IRQ 7, DMA 7, 1 MB of sample memory, so `SET ULTRASND=240,7,7,7,7` in AUTOEXEC.BAT.
+The Sound Blaster stays at 220h, IRQ 5, DMA 1 and 5, so one disk can serve both. Gravis's own
+software (ULTRINIT, the patch set, the players) is not included. The resources are fixed, and
+the card has not been tried together with an SVGA game. [docs/GUS.md](docs/GUS.md) has the
+rest.
 
 ## UniVBE
 
@@ -116,6 +119,8 @@ Limits that belong to one display are in the table at the top. The others:
 - **Three menu options of the stock core are gone:** `VSync`, `16/24bit mode` and
   `16bit format`. None is needed here: the analog port carries the real timing, and the
   pixel format is what the BIOS or the driver sets, as on a real card.
+- **The Gravis UltraSound needs the SDRAM module** since release 22, as on ao486. The rest of
+  the core runs without one.
 - **Two parts of the stock build are left out for room:** upstream's hardware debugger
   (`z486-dbg`) and the composite and S-Video encoder (`vga_mode=svideo` or `cvbs`).
 - **UniVBE's own 640x350 and 640x400 15-bit modes** do not reach a CRT, and its 35 Hz modes
@@ -189,8 +194,8 @@ This fork exists because of other people's work:
   one ([flynnsbit/z486_MiSTer](https://github.com/flynnsbit/z486_MiSTer)).
 - **xolod79** for the Gravis UltraSound: the GF1 chip model and its register glue
   come from the GUS branch of his ao486_MiSTer fork (since merged into MiSTer-devel's
-  ao486), and the GF1 file is his, with one output added in release 22 that tells a
-  voice's memory read from the others.
+  ao486), and the GF1 file is his, unchanged. Since release 22 the card's sample memory
+  runs on ao486's SDRAM controller, written by Sorgelig.
 - SciTech's VBETEST, the DOSBox-X project and the CRT Terminator SCROLL tool did the
   measuring and the reference work during testing.
 
