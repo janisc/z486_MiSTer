@@ -120,7 +120,6 @@ Second Reality with the Gravis UltraSound, recorded through the capture card fro
 screen to the end, against a recording of ao486 MiSTer: the opening song in pieces of 60 ms, all
 1,191 that could be measured clearly on the same video frame; no click or thump anywhere in the
 14 minutes (the test builds whose sound-card clock had failed timing in the fitter had them).
-[OWNER'S VERDICT]
 
 The launch test under the analog port's ini, 41 games started one after another and each
 watched for up to 90 seconds: 37 end as on release 21; Beneath a Steel Sky (both versions) and
