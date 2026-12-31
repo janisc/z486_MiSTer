@@ -60,6 +60,7 @@ module tb_dv_sink;
         3'd2:    dot_half = 15.376;      // 32.518160
         3'd3:    dot_half = 13.930;      // 35.892784
         3'd4:    dot_half =  7.694;      // 64.985607
+        3'd6:    dot_half = 12.500;      // 40.000000
         default: dot_half =  6.665;      // 75.024065, the 24 bpp rate
     endcase
     initial forever #(dot_half) dotclk = ~dotclk;

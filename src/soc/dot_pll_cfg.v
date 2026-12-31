@@ -7,7 +7,8 @@
 // (sys/pll_cfg/pll_cfg.v), which this block used from 2026-10-13 to 2026-12-08. It takes
 // the same Avalon writes; it has no read path, which this block does not use. The table
 // machine below sends, per request, six writes (waitrequest mode, N bypassed, M = 18, K,
-// the output counter without bypass or odd division, start), each when the core is not
+// the output counter without bypass, with the odd-division bit when its high and low
+// counts differ (the 40 MHz family's /23 = 12 + 11), start), each when the core is not
 // holding waitrequest, which it does until the DPRIO sequence is through and the PLL has
 // relocked. The test ports rb_c0a / rb_c0b stay at zero.
 //
@@ -28,7 +29,7 @@ module dot_pll_cfg
 (
 	input             clk,              // the PLL's management clock (50 MHz); it is also the DPRIO clock
 	input             req,              // level: reconfigure to the values below (edge-detected)
-	input       [7:0] c0_hi,            // C0 high and low counts (even divider: both div/2)
+	input       [7:0] c0_hi,            // C0 high and low counts (even divider: both div/2; odd: low = high - 1)
 	input       [7:0] c0_lo,
 	input      [31:0] m_frac,           // K: the fractional part of M, 32 bits
 	output reg        busy,             // 1 from the request to the end of the sequence and the read-back
@@ -98,7 +99,7 @@ always @(posedge clk) begin
 			5'd3:  begin mgmt_address <= N_REG;     mgmt_writedata <= 32'h0001_0000;                           mgmt_write <= 1'b1; end   // N bypassed (/1)
 			5'd5:  begin mgmt_address <= M_REG;     mgmt_writedata <= 32'h0000_0909;                           mgmt_write <= 1'b1; end   // M = 18 (9 + 9)
 			5'd7:  begin mgmt_address <= DSM_REG;   mgmt_writedata <= k_r;                                     mgmt_write <= 1'b1; end   // K
-			5'd9:  begin mgmt_address <= C_REG;     mgmt_writedata <= {14'd0, 2'b00, c0_hi_r, c0_lo_r};        mgmt_write <= 1'b1; end   // C0: counter 0, no bypass, no odd division
+			5'd9:  begin mgmt_address <= C_REG;     mgmt_writedata <= {14'd0, c0_hi_r != c0_lo_r, 1'b0, c0_hi_r, c0_lo_r}; mgmt_write <= 1'b1; end   // C0: counter 0, no bypass, odd division when high != low
 			5'd11: begin mgmt_address <= START_REG; mgmt_writedata <= 32'd0;                                   mgmt_write <= 1'b1; end   // start: the core holds waitrequest until done and locked
 			// No read-back here: builds 6 to 8 read the DPRIO registers back a few clocks after the last write,
 			// while the block was still shifting the new configuration into the PLL, and the PLL never took it;

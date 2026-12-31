@@ -149,6 +149,29 @@ task family(input [7:0] div, input [31:0] frac, input string label);
 	end
 endtask
 
+// one family with an odd divider (the 40 MHz family: /23 = high 12 + low 11), both sides; the IP is told the
+// odd-division bit (C register bit 17), the driver must set it itself because high != low
+task family_odd(input [7:0] hi, input [7:0] lo, input [31:0] frac, input string label);
+	begin
+		fork
+			begin
+				ip_wr(6'd0, 32'd0);
+				ip_wr(6'd3, 32'h0001_0000);
+				ip_wr(6'd4, 32'h0000_0909);
+				ip_wr(6'd7, frac);
+				ip_wr(6'd5, {9'd0, 5'd5, 1'b1, 1'b0, hi, lo});   // C: {counter 5, odd division, no bypass, hi, lo}
+				ip_wr(6'd2, 32'd0);
+			end
+			begin
+				dr_hi <= hi; dr_lo <= lo; dr_k <= frac;
+				@(posedge clk); dr_req <= 1; repeat (3) @(posedge clk); dr_req <= 0;
+			end
+		join
+		repeat (400) @(posedge clk);
+		compare(label);
+	end
+endtask
+
 initial begin
 	// power-up initialization of both: the IP's self reset is 341 clocks, then 72 init cycles
 	repeat (700) @(posedge clk);
@@ -161,6 +184,10 @@ initial begin
 	family(8'd32, 32'd543827773,  "family 1 (28.322)");
 	family(8'd26, 32'd2852920957, "family 3 (35.9)");
 	family(8'd12, 32'd24806179,   "family 5 (24bpp)");
+	family_odd(8'd12, 8'd11, 32'd1717986918, "family 6 (40, odd /23)");
+	$display("  odd-division register 16h after family 6: IP %04h driver %04h", ip_regs[6'h16], dr_regs[6'h16]);
+	family(8'd26, 32'd2852920957, "family 3 after family 6");
+	$display("  odd-division register 16h after family 3: IP %04h driver %04h", ip_regs[6'h16], dr_regs[6'h16]);
 	family(8'd32, 32'd543827773,  "back to family 1");
 	if (fails) $display("FAILED: %0d", fails); else $display("ALL OK");
 	$finish;

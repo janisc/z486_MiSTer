@@ -546,7 +546,8 @@ pll pll
 // per family the fractional part of M and the output counter C0 (M's integer part is
 // 18 for every entry, N is bypassed, the counters divide the VCO itself). Rates are
 // the ET4000 clocks nudged by at most 0.03 % so that a raster line is a whole number
-// of 85 MHz cycles (2701 for the VGA crystals). vga.v follows the PLL (dotclk_valid)
+// of 85 MHz cycles (2701 for the VGA crystals); 40 MHz, added later, is exact and the
+// only odd divider (/23). vga.v follows the PLL (dotclk_valid)
 // only once it has locked on the wanted family and settled.
 wire        clk_dot;
 wire        pll_dot_locked;
@@ -570,35 +571,41 @@ pll_video pll_video
 	.reconfig_from_pll (dpll_reconfig_from)
 );
 
-// M fraction and C0 (half count, even dividers) per family: VCO = 50 MHz x 18.frac, / C0
-function [31:0] dot_m_frac;         // 0: 25.175861  1: 28.322843  2: 32.518160  3: 35.892784  4: 64.985607  5: 75.024065 MHz
+// M fraction and C0 (high and low counts) per family: VCO = 50 MHz x 18.frac, / C0
+function [31:0] dot_m_frac;         // 0: 25.175861  1: 28.322843  2: 32.518160  3: 35.892784  4: 64.985607  5: 75.024065  6: 40.000000 MHz
 	input [2:0] r;
 	case(r)
 		3'd0, 3'd1: dot_m_frac = 32'd543827773;
 		3'd2:       dot_m_frac = 32'd902671093;
 		3'd3:       dot_m_frac = 32'd2852920957;
 		3'd4:       dot_m_frac = 32'd841685013;
+		3'd6:       dot_m_frac = 32'd1717986918;   // M = 18.4: VCO 920 MHz
 		default:    dot_m_frac = 32'd24806179;
 	endcase
 endfunction
-function [7:0] dot_c0_half;         // C0 = /36, /32, /28, /26, /14, /12 of the VCO
+function [7:0] dot_c0_hi;           // C0 = /36, /32, /28, /26, /14, /12, /23 of the VCO
 	input [2:0] r;
 	case(r)
-		3'd0:    dot_c0_half = 8'd18;
-		3'd1:    dot_c0_half = 8'd16;
-		3'd2:    dot_c0_half = 8'd14;
-		3'd3:    dot_c0_half = 8'd13;
-		3'd4:    dot_c0_half = 8'd7;
-		default: dot_c0_half = 8'd6;
+		3'd0:    dot_c0_hi = 8'd18;
+		3'd1:    dot_c0_hi = 8'd16;
+		3'd2:    dot_c0_hi = 8'd14;
+		3'd3:    dot_c0_hi = 8'd13;
+		3'd4:    dot_c0_hi = 8'd7;
+		3'd6:    dot_c0_hi = 8'd12;
+		default: dot_c0_hi = 8'd6;
 	endcase
+endfunction
+function [7:0] dot_c0_lo;           // equal to the high count except for the odd divider /23 (12 + 11)
+	input [2:0] r;
+	dot_c0_lo = (r == 3'd6) ? 8'd11 : dot_c0_hi(r);
 endfunction
 
 dot_pll_cfg dpll_cfg                  // the IP's periphery around a fixed sequence; its fitter-patched cell picks the register map
 (
 	.clk               (CLK_50M),
 	.req               (dot_cfg_req),
-	.c0_hi             (dot_c0_half(dot_cfg_rate)),
-	.c0_lo             (dot_c0_half(dot_cfg_rate)),
+	.c0_hi             (dot_c0_hi(dot_cfg_rate)),
+	.c0_lo             (dot_c0_lo(dot_cfg_rate)),
 	.m_frac            (dot_m_frac(dot_cfg_rate)),
 	.busy              (dot_cfg_busy),
 	.ready             (dot_cfg_ready),

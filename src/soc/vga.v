@@ -196,7 +196,7 @@ module vga #(
 	input      [27:0]   clock_rate_vga,
 	input               dotclk,            // the dot-clock PLL (asynchronous to clk_vga)
 	input               dotclk_valid,      // 1: dotclk runs at the rate vga_dot_rate asks for, settled
-	output reg  [2:0]   vga_dot_rate,      // dot-clock family this mode wants: 0 25.175, 1 28.322, 2 32.5, 3 35.9, 4 65 MHz, 5 the 24bpp rate
+	output reg  [2:0]   vga_dot_rate,      // dot-clock family this mode wants: 0 25.175, 1 28.322, 2 32.5, 3 35.9, 4 65 MHz, 5 the 24bpp rate, 6 40 MHz
 	output              vga_dot_slaved,    // 1: the pixel enable follows dotclk (0: the fractional divider of clk_vga)
 
 	//vga
@@ -776,17 +776,21 @@ reg [31:0] pixcnt;
 reg [31:0] pix60;
 reg        old_sync;
 // ET4000 clock select {CRTC 34h[1], MISC[3:2]}: the BIOS uses 0 (25.175) and 1 (28.322)
-// for the VGA modes, 4 (36 MHz) for 800x600 and 2 for 1024x768. The clock chip is
-// board-specific; a board that runs 1024x768 non-interlaced at 60 Hz has 65 MHz at
-// index 2 (1328 dots x 806 lines x 60 Hz = 64.2 MHz). The legacy raster cannot run
-// that fast on the 85 MHz system clock, so the 65 MHz entry applies to the
+// for the VGA modes, 4 for 800x600 and the 132-column text modes, and 2 for 1024x768.
+// The clock chip is board-specific; a board that runs 1024x768 non-interlaced at 60 Hz
+// has 65 MHz at index 2 (1328 dots x 806 lines x 60 Hz = 64.2 MHz). The legacy raster
+// cannot run that fast on the 85 MHz system clock, so the 65 MHz entry applies to the
 // framebuffer modes only (8/16bpp 1024x768: 105h, 116h, 117h), where the line fetcher
-// delivers the pixels; the planar 16-colour modes keep 32.5 MHz.
+// delivers the pixels; the planar 16-colour modes keep 32.5 MHz. Index 4 is 40 MHz, as
+// on ET4000 boards with 36 MHz at index 3 and 40 at index 4: the BIOS's 800x600 tables
+// are VESA's 800x600@60 totals (1056 x 628, 60.3 Hz at 40 MHz; 54.1 Hz at 36 MHz), and
+// its 132-column modes (1288 dots) run at 31.1 kHz on 40 MHz, below 28 kHz on 36 MHz.
 always @(posedge clk_vga) begin
 	case(clock_select[3:0])
 		0 : pixclk_orig <= 28'd25175000;
 		1 : pixclk_orig <= 28'd28322000;
 		2 : pixclk_orig <= fb_native ? 28'd65000000 : 28'd32514000;
+		4 : pixclk_orig <= 28'd40000000;
 		default : pixclk_orig <= 28'd35900000;
 	endcase
 end
@@ -829,7 +833,8 @@ always @(posedge clk_vga) begin
 	vga_dot_rate <= fb_native24 ? 3'd5 :
 	                (clock_select[3:0] == 4'd0) ? 3'd0 :
 	                (clock_select[3:0] == 4'd1) ? 3'd1 :
-	                (clock_select[3:0] == 4'd2) ? (fb_native ? 3'd4 : 3'd2) : 3'd3;
+	                (clock_select[3:0] == 4'd2) ? (fb_native ? 3'd4 : 3'd2) :
+	                (clock_select[3:0] == 4'd4) ? 3'd6 : 3'd3;
 end
 
 //------------------------------------------------------------------------------ graphics controller (extended) segment select
