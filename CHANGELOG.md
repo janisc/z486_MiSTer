@@ -12,6 +12,24 @@ The entries from release 17 on are lists. Their full accounts are in the documen
 own text from the time each was the current release, and those of releases 1 to 13 are short
 summaries of the rows in `builds/BUILDS.md`, with what the README said about them at the time.
 
+## Release 23, `z486nv_20270101` (2027-01-01)
+
+Built on z486 20261228.
+
+- **800x600 at 60 Hz (issue #7):** the VGA BIOS selects ET4000 clock index 4 for 800x600 (VBE
+  102h, 103h, 113h, 114h) and the 132-column text modes, and its 800x600 tables are VESA's 60 Hz
+  timing. The core gave index 4 the same 35.9 MHz as every index from 3 up, so 800x600 ran at
+  54.1 Hz and 34.0 kHz. Index 4 is 40 MHz now, as on ET4000 boards (index 3 and up stay at 35.9):
+  800x600 runs at 60.3 Hz and 37.9 kHz on the analog port and over direct video.
+- **The 132-column text modes** run at 31.1 kHz on the same clock, where they were at 27.9 kHz,
+  and a VGA monitor shows them. The interlaced 1280x1024 modes move to 40 MHz with them and stay
+  below what a CRT shows.
+- **Not changed:** the CPU, the settings, the boot ROMs, the other modes' timing and the
+  picture's place in every mode. 96 % of the chip used, as in release 22.
+
+More: [docs/DOT_CLOCK.md](docs/DOT_CLOCK.md) has the clock settings. How the release was checked
+is in [docs/TESTING.md](docs/TESTING.md).
+
 ## Release 22, `z486nv_20261230` (2026-12-30)
 
 Built on z486 20261228.

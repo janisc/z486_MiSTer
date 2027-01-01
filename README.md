@@ -35,22 +35,16 @@ The TV options appear in the menu while `Analog output` is `TV 15kHz`:
 
 [docs/DISPLAYS.md](docs/DISPLAYS.md) has the reasons and the details for each display.
 
-## What is new in release 22
+## What is new in release 23
 
-- **A faster CPU again, from upstream z486 20261228,** and the core needs no SDRAM module: the
-  main memory has moved into the DE10-Nano's own DDR3. Upstream's figures against 20261222:
-  Quake 18.2 frames a second (16.8), Doom 54.5 (48.6), 3DBench 132.8 (106.2).
-- **Beneath a Steel Sky and BattleTech: The Crescent Hawk's Revenge start again.** Release 21
-  had inherited a Sound Blaster fault from upstream that stopped both; upstream fixed it.
-- **The Gravis UltraSound keeps its samples in the SDRAM module, as on ao486.** The module was
-  free once the main memory moved, so the card has a memory of its own and never queues behind
-  the CPU's memory traffic. It now needs the module: without one, its menu line is not shown.
-  Second Reality's music plays frame for frame as on ao486.
-- **Two fixes for the native picture, by flynnsbit:** the 320x200 hi-colour modes (10Dh, 10Eh)
-  showed the picture one pixel to the left, and a program that sets the CRTC's vertical
-  blanking end to 0 lost the picture's first line.
-- **Nothing in the settings resets,** and the boot ROMs are those of upstream's 20261211
-  release, as before.
+- **800x600 runs at 60 Hz (issue #7).** The VGA BIOS sets VESA's 800x600 @ 60 Hz timing, but
+  the core ran the mode on a 36 MHz clock, so it came out at 54 Hz, a rate no real card used.
+  The clock the BIOS picks for it is now 40 MHz, as on ET4000 boards: 800x600 runs at 60.3 Hz
+  and 37.9 kHz on the analog port and over direct video.
+- **The 132-column text modes reach a VGA monitor:** on the same clock
+  they run at 31 kHz, where they were below 28 kHz.
+- **Everything else is release 22,** built on the same upstream z486 20261228. Nothing in the
+  settings resets.
 
 Every release is in [CHANGELOG.md](CHANGELOG.md).
 
@@ -147,7 +141,7 @@ thread linked in the upstream README below); one that only the fork shows is our
 
 ## The project
 
-**Built on.** Release 22 is built on z486 20261228 (nand2mario main `272461a`). The CPU is upstream's,
+**Built on.** Release 23 is built on z486 20261228 (nand2mario main `272461a`). The CPU is upstream's,
 unchanged; the fork changes the video path and adds the sound card. Which upstream version
 each release was built on is in [CHANGELOG.md](CHANGELOG.md).
 

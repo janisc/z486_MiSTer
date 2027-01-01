@@ -1,0 +1,2 @@
+bf02808abc86982a39f39f478f1210ab7426008a
+exp/issue7-40mhz (production profile 90/45 MHz, fitter seed 15 of the sweep of 2026-12-31/2027-01-01, three processors, compiled 2027-01-01): release 22 (af3b2fa) with ET4000 clock index 4 on its own 40 MHz dot-clock family (issue 7) = release 23 (z486nv_20270101). clk_sys -4.904 / TNS -17,629, pll_hdmi +0.073, clk_soc +0.273, h2f_user0_clk +1.148, dot clock +1.990, hold +0.244, 40,350 ALMs, dot-clock counter at PLLOUTPUTCOUNTER_X89_Y5_N1.

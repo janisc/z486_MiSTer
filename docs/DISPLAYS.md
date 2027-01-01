@@ -15,8 +15,8 @@ monitors do not take that. There is no multisync requirement and no OSD setting.
 
 Yes, both are always on. HDMI carries the scaler picture as on every core, the
 analog port the raster. The one catch is that the raster now has its real refresh
-rate: 70 Hz in the 400-line DOS modes, 54 Hz in the BIOS's 800x600 modes (a 36 MHz
-clock, as on a real card of that class). The stock core's VSync option retimed
+rate: 70 Hz in the 400-line DOS modes, 60 Hz in the BIOS's 800x600 modes (VESA's
+timing on a 40 MHz clock; up to release 22 it was 54 Hz). The stock core's VSync option retimed
 everything to 60 Hz for HDMI; that option is gone. With `vsync_adjust=2` the HDMI
 output follows the real rate, and some TVs and monitors refuse 70 Hz. If HDMI stays
 blank, set `vsync_adjust=0` (the MiSTer default) or `1`; the scaler then
@@ -123,7 +123,7 @@ and size by the framework, as on every core.
 ## Which modes do not work on the CRT
 
 A full VBETEST sweep of every VBE mode found these limits. 1280x1024 loses the CRT: this
-BIOS runs it interlaced from a 36 MHz clock, below 30 kHz (HDMI shows it). 1024x768 in 8 and
+BIOS runs it interlaced, below 30 kHz (HDMI shows it). 1024x768 in 8 and
 15/16 bit works at 60 Hz (48 kHz): the core gives the ET4000's clock index 2 the 65 MHz a
 real 1024x768 board has, for these framebuffer modes only. Since release 14 those 65 MHz
 pixels are exact; before, their widths alternated between one and two clocks of the core's

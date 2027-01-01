@@ -84,6 +84,34 @@ together with an SVGA game (see [GUS.md](GUS.md)).
 Newest first. The records of the releases before 17 are in the
 [changelog](../CHANGELOG.md), each under its release.
 
+### Release 23, `z486nv_20270101`
+
+In simulation, on the release source: the fork's benches all pass, and upstream's own give
+release 22's results. `tb_dot_pll_cfg` now also programs the 40 MHz setting (the only odd
+divider) against the full reconfiguration IP and goes back to 35.9 MHz after it, both times
+register for register as the IP.
+
+On the release binary, without a display: the frame rate timed in every clock family (13h, 12h,
+103h, 109h, 10Ch, 105h and 112h) within 3 % of the mode's rate, 800x600 at 60.3 Hz where
+release 22 gave 54.1; the raster read back from the hardware in fourteen modes under a
+direct-video ini, equal in every figure to release 22's.
+
+On the VGA CRT, through a webcam: 800x600 with a test frame, every edge on the screen and the
+picture steady; 132x25 and 132x60 text synced and filling the screen.
+
+The launch test under the analog port's ini, 43 games started one after another and each
+watched for up to 90 seconds (Wolfenstein 3D and Spear of Destiny are new in the list, and nine
+games now get a key press where their first screen waits for one, so they end in the game):
+every game ends as on release 22 or further on. Beneath a Steel Sky and Blues Brothers are
+caught on black frames between scenes with the same sequence as on release 22; Alone in the
+Dark 3 plays on. The games' disk images show no new lost clusters afterwards. A test build of
+the same source that met the timing in every domain but one failed this test (Doom could not
+read its disk, five games froze or stayed black), so the release binary itself went through it.
+
+Not done with this release: the scaled HDMI picture (no capture device on the HDMI output), the
+fork's DOS test programs, a 15 kHz TV, a scaler behind the analog port, the core without an
+SDRAM module.
+
 ### Release 22, `z486nv_20261230`
 
 In simulation, on the release source: the fork's benches all pass (`tb_vga_porch`,

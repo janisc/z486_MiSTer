@@ -62,7 +62,7 @@ Three pieces, each small, the renderer untouched in principle:
 
 1. **A reconfigurable PLL makes the dot clock** (`rtl/pll_video.v`): a fractional PLL with its VCO
    at 906.331 MHz (M = 18 plus a fractional part per family), output counter C0 divided per
-   family. Six families cover every mode the fork shows natively:
+   family. Seven families cover every mode the fork shows natively:
 
    | family | rate | modes | C0 |
    |---|---|---|---|
@@ -72,9 +72,11 @@ Three pieces, each small, the renderer untouched in principle:
    | 3 | 35.892784 MHz | 800x600 | /26 |
    | 4 | 64.985607 MHz | 1024x768 framebuffer, 8 and 16 bpp | /14 |
    | 5 | 75.024065 MHz | 640x480 in 24 bpp, three dots a pixel | /12 |
+   | 6 | 40.000000 MHz | 800x600, 132-column text (since release 23) | /23 |
 
-   The rates are nudged by a few hundred ppm from the nominal values so that a line is a whole
-   number of 85 MHz cycles as well as of dots; both clocks come from the same 50 MHz reference.
+   The rates of families 0 to 5 are nudged by a few hundred ppm from the nominal values so that a
+   line is a whole number of 85 MHz cycles as well as of dots; both clocks come from the same 50 MHz
+   reference. Family 6 is exact (M = 18.4) and the only odd divider (high 12, low 11).
 
 2. **The renderer keeps its 85 MHz clock, but its pixel enable is slaved to the PLL**
    (`src/soc/dotclk_ce.v`): a Gray-coded counter in the dot-clock domain is sampled at 85 MHz and
@@ -89,7 +91,7 @@ Three pieces, each small, the renderer untouched in principle:
    in three in 24bpp. The FIFO re-centres itself when empty or nearly full and holds centred while
    the renderer is not slaved, so every mode switch starts from the middle. `CLK_VIDEO` is the PLL
    output, `CE_PIXEL` the marker, so the analog DAC switches on dot boundaries and direct video is
-   a standard 640x400@70, 720x400@70 or 800x600@56 timing at the true pixel clock with repetition
+   a standard 640x400@70, 720x400@70 or 800x600@60 timing at the true pixel clock with repetition
    1. The video cleaner, gamma, the mt32-pi overlay and the TV line store stay at 85 MHz in front
    of the FIFOs; the TV raster is sampled per dot into the second FIFO.
 
@@ -104,6 +106,20 @@ the table machine reprograms the PLL (about a millisecond), the renderer runs on
 divider meanwhile, then the enable slaves to the PLL again and the FIFO re-centres. The HDMI
 transmitter and the scaler see a new clock at each switch, as they do on cores that switch their
 video PLL on the fly.
+
+## Release 23: 40 MHz for clock index 4
+
+The VGA BIOS selects ET4000 clock index 4 for 800x600 (VBE 102h, 103h, 113h, 114h) and its
+132-column text modes. Up to release 22 the core gave every index from 3 up 35.9 MHz (family 3),
+as ao486 and upstream do. The BIOS's 800x600 tables are VESA's 800x600@60 totals, 1056 dots by
+628 lines, made for 40 MHz; on 35.9 MHz they gave 54.1 Hz and 34.0 kHz, a rate no card used (VESA's
+36 MHz mode, 800x600@56, has 1024 by 625). Its 132-column modes have 1288-dot lines: 27.9 kHz on
+35.9 MHz, 31.1 kHz on 40. ET4000 boards had 36 MHz at index 3 and 40 MHz at index 4, so index 4
+now has family 6, 40.000 MHz (issue #7, whose report read the registers back and gave the PLL
+values); index 3 and up stay at 35.9 MHz. The table machine (`src/soc/dot_pll_cfg.v`) sets the
+counter's odd-division bit when the high and low counts differ, which only family 6 does;
+`tests/tb_dot_pll_cfg.sv` checks it against the full reconfiguration IP, and that the bit clears
+again on the next even family.
 
 ## Release 21: the renderer on 90 MHz
 

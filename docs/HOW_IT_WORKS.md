@@ -22,8 +22,8 @@ framework. The `Border` option shows or hides the overscan border on both output
 blanks the analog picture with the same signal the scaler crops to).
 
 The raster is timed by a real pixel clock. A reconfigurable PLL
-generates each mode's rate (25.175, 28.322, 32.5, 35.9 and 65 MHz, 75 MHz for 24-bit
-colour, each nudged by a few hundred ppm so that a line is a whole number of cycles
+generates each mode's rate (25.175, 28.322, 32.5, 35.9, 40 and 65 MHz, 75 MHz for 24-bit
+colour, all but 40 MHz nudged by a few hundred ppm so that a line is a whole number of cycles
 of both clocks); the renderer keeps the system clock (85 MHz up to release 20, 90 MHz since
 release 21) with its pixel enable slaved to the PLL's edges, and a small FIFO per raster re-times pixels and syncs
 into the pixel-clock domain, so the DAC switches on dot boundaries and the HDMI
